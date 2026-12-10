@@ -71,7 +71,95 @@
 
         <div id="startMenu" class="overlay">
           <h1>Void Runner</h1>
-          <div id="startMenuVersionTag">v0.9 - Level Maker!</div>
+          <div class="winter-start-scene" aria-hidden="true">
+            <div class="winter-tree">
+              <span class="winter-tree-star"></span>
+              <div class="winter-tree-shape"></div>
+            </div>
+            <div class="winter-present winter-present-red"></div>
+            <div class="winter-present winter-present-gold"></div>
+            <div class="winter-present winter-present-blue"></div>
+            <div class="winter-wood-floor"></div>
+            <div class="winter-carpet"></div>
+            <svg class="winter-hanukkiah" viewBox="0 0 220 150" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="menorahGold" x1="0" x2="1">
+                  <stop offset="0" stop-color="#9a5c19" />
+                  <stop offset="0.48" stop-color="#ffe18b" />
+                  <stop offset="1" stop-color="#b87525" />
+                </linearGradient>
+                <linearGradient id="menorahWax" x1="0" x2="1">
+                  <stop offset="0" stop-color="#d8c69f" />
+                  <stop offset="0.5" stop-color="#fff5d8" />
+                  <stop offset="1" stop-color="#c5ad7f" />
+                </linearGradient>
+                <filter id="menorahFlameGlow" x="-150%" y="-150%" width="400%" height="400%">
+                  <feGaussianBlur stdDeviation="3" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <g fill="none" stroke="url(#menorahGold)" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M110 128 V116 C91 114 22 108 22 86 M110 116 C91 112 46 106 46 86 M110 116 C98 111 70 104 70 86 M110 116 C105 109 94 101 94 86 M110 116 C115 109 126 101 126 86 M110 116 C122 111 150 104 150 86 M110 116 C129 112 174 106 174 86 M110 116 C138 114 198 108 198 86" stroke-width="4" />
+                <path d="M18 86 H202 M99 128 H121 M94 137 H126" stroke-width="5" />
+              </g>
+              <g fill="url(#menorahGold)">
+                <circle cx="22" cy="85" r="5" /><circle cx="46" cy="85" r="5" />
+                <circle cx="70" cy="85" r="5" /><circle cx="94" cy="85" r="5" />
+                <circle cx="126" cy="85" r="5" /><circle cx="150" cy="85" r="5" />
+                <circle cx="174" cy="85" r="5" /><circle cx="198" cy="85" r="5" />
+                <circle cx="110" cy="63" r="5" />
+                <path d="M99 128 H121 L127 137 H93 Z" />
+              </g>
+              <g fill="url(#menorahWax)" stroke="#b89961" stroke-width="1">
+                <rect x="18" y="52" width="8" height="31" rx="2" /><rect x="42" y="52" width="8" height="31" rx="2" />
+                <rect x="66" y="52" width="8" height="31" rx="2" /><rect x="90" y="52" width="8" height="31" rx="2" />
+                <rect x="122" y="52" width="8" height="31" rx="2" /><rect x="146" y="52" width="8" height="31" rx="2" />
+                <rect x="170" y="52" width="8" height="31" rx="2" /><rect x="194" y="52" width="8" height="31" rx="2" />
+                <rect x="106" y="30" width="8" height="36" rx="2" />
+              </g>
+              <rect x="105" y="62" width="10" height="66" rx="2" fill="url(#menorahGold)" stroke="#8e591f" stroke-width="1" />
+              <g fill="#ffd56c" filter="url(#menorahFlameGlow)">
+                <path d="M22 49 C12 41 22 34 22 28 C30 38 31 44 22 49Z" />
+                <path d="M46 49 C36 41 46 34 46 28 C54 38 55 44 46 49Z" />
+                <path d="M70 49 C60 41 70 34 70 28 C78 38 79 44 70 49Z" />
+                <path d="M94 49 C84 41 94 34 94 28 C102 38 103 44 94 49Z" />
+                <path d="M126 49 C116 41 126 34 126 28 C134 38 135 44 126 49Z" />
+                <path d="M150 49 C140 41 150 34 150 28 C158 38 159 44 150 49Z" />
+                <path d="M174 49 C164 41 174 34 174 28 C182 38 183 44 174 49Z" />
+                <path d="M198 49 C188 41 198 34 198 28 C206 38 207 44 198 49Z" />
+                <path d="M110 27 C100 19 110 12 110 6 C118 16 119 22 110 27Z" />
+              </g>
+            </svg>
+            <svg class="winter-dreidel" viewBox="0 0 100 70" aria-hidden="true" focusable="false">
+              <defs>
+                <linearGradient id="dreidelWood" x1="0" x2="1">
+                  <stop offset="0" stop-color="#71401e" />
+                  <stop offset="0.48" stop-color="#c38a4a" />
+                  <stop offset="1" stop-color="#6b3b1c" />
+                </linearGradient>
+              </defs>
+              <path d="M5 33 H22 V26 H36 V15 H62 L88 35 L62 55 H36 V44 H22 V37 H5Z" fill="url(#dreidelWood)" stroke="#472812" stroke-width="3" stroke-linejoin="round" />
+              <text
+                x="49"
+                y="35"
+                transform="rotate(-90 49 35)"
+                text-anchor="middle"
+                dominant-baseline="central"
+                direction="rtl"
+                font-family="Arial, sans-serif"
+                font-size="25"
+                font-weight="bold"
+                fill="#e0202d"
+                stroke="#f3d9a1"
+                stroke-width="0.6"
+                paint-order="stroke"
+              >&#x05D4;</text>
+            </svg>
+          </div>
+          <div id="startMenuVersionTag">v0.9.1 - XMAS Update!</div>
           <button id="startBtn" style="width: 200px">Start</button>
           <button id="menuCodesBtn" style="width: 200px; margin-top: 8px; background: #fc3; color: #111">Codes</button>
           <button id="playSharedLevelBtn" style="width: 200px; margin-top: 8px; background: #3ad; color: #03131d">Play Custom Level</button>
@@ -126,12 +214,10 @@
             <h1>CHANGELOG</h1>
             <div id="changelogContent" class="stat" style="text-align: left; line-height: 1.45; max-width: 320px; max-height: 240px; overflow-y: auto;">
               <ul>
-                <li>Added Level Maker</li>
-                <li>Added a Custom Level Player</li>
-                <li>Added 3 new themes</li>
-                <li>Added Story Mode Menu</li>
-                <li>Added Full Screen Mode</li>
-                <li>Bug fixes</li>
+                <li>Added a winter theme to the menus, with snowfall, festive lights, a tree, gifts, a lit Hanukkah menorah, a wooden dreidel, and a decorated shelf.</li>
+                <li>Added Frozen-Wonder menu music.</li>
+                <li>Reworked the tutorial into short, hands-on challenges covering the game’s topics.</li>
+                <li>Made fullscreen easier to use with a menu toggle and the L key. Fullscreen menus are larger and fit the screen better.</li>
               </ul>
             </div>
             <button id="changelogBackBtn" class="small-btn" style="width: 200px; margin-top: 12px;">Back</button>
@@ -235,7 +321,10 @@
           </div>
         </div>
         <div id="pauseMenu" class="overlay" style="display: none">
-          <div id="tourExplain" class="stat" style="display: none"></div>
+          <div id="tourExplain" class="stat" style="display: none">
+            <span id="tourExplainText"></span>
+            <button id="tourContinueBtn" class="small-btn" type="button">Continue</button>
+          </div>
           <div id="mainPausePage" class="menu-page">
             <h1>PAUSED</h1>
             <button id="resumeBtn">Resume</button
@@ -321,10 +410,6 @@
                   <span>Simple Background</span>
                   <button id="simpleBgToggleBtn" class="small-btn">Simple Background: OFF</button>
                 </div>
-                <div class="setting-item">
-                  <span>Fullscreen Mode</span>
-                  <button id="fullscreenToggleBtn" class="small-btn">Fullscreen: OFF</button>
-                </div>
               </div>
             </div>
             <button id="themeBackBtn" class="small-btn" style="margin-top: 12px;">Back</button>
@@ -358,13 +443,18 @@
                 <span>Movement: A/D or Arrows</span>
                 <span>Jump: W/Up/Space</span>
                 <span>Run: Hold Shift</span>
+                <span>Fullscreen: press L or use the bottom-left switch</span>
                 <span>Double Jump: one extra jump in air; resets on landing</span>
-                <span>Quick Restart: press R to restart from your checkpoint</span>
-                <span>Full Restart: press Shift+R, then confirm to reset to Level 1</span>
-                <span>Shield: One safety hit</span>
-                <span>Gravity Wells: pull inward; fight pull with momentum and early jumps</span>
-                <span>Checkpoints: saved every 5 levels in Run Mode</span>
-                <span>Achievements: tracked in Run Mode from the pause menu</span>
+                <span>Dash: press Q for a fast burst in your current direction</span>
+                <span>Platforms: moving platforms carry you; phase platforms blink; sinking platforms drop after landing</span>
+                <span>Speed Zones: teal boosts speed; amber slows you down</span>
+                <span>Hazards: jump spikes, avoid seekers and rising lava; fake hazards are harmless</span>
+                <span>Shield: collect one to survive a single hit</span>
+                <span>Gravity Wells: pull inward; use momentum and early jumps to escape</span>
+                <span>Run Mode checkpoints save every 5 levels</span>
+                <span>Run Mode restart: R returns to your checkpoint; Shift+R confirms a full restart</span>
+                <span>Run Mode hazard unlocks: L10 spikes, L15 lava, L20 moving platforms, L30 phase, L35 shields, L40 speed zones + seekers, L50 sinking, L55 wells, L70 fake hazards</span>
+                <span>Achievements are tracked in Run Mode and are available from the pause menu</span>
               </div>
               <div class="setting-item" style="text-align: left; line-height: 1.4">
                 <span>Settings: adjust master/music/SFX and toggle mutes</span>
@@ -372,10 +462,7 @@
                 <span>Debug/Cheats: invincibility and level warp for testing</span>
                 <span>High Score: tracks best level only while cheats are not used</span>
                 <span>If cheats are used, high score text shows CHEATS USED</span>
-                <span>
-                  Unlocks: L10 spikes, L15 lava, L20 moving platforms, L30 phase platforms,
-                  L35 shield, L40 speed zones + seekers, L50 sinking platforms, L55 gravity wells, L70 fake hazards
-                </span>
+                <span>Tutorial: try each challenge's function before taking the exit</span>
                 <span>At the end of tutorial, reopen this page for a full recap any time</span>
               </div>
             </div>
@@ -519,7 +606,19 @@
           <textarea id="makerCodeOutput" class="shared-level-input" readonly placeholder="Generated code appears here"></textarea>
           <div id="makerHint">Drag the header to move anywhere on screen. Drag panel corner/edge to resize. Use Platform/Obstacle dropdowns for run-mode variants. Hold Shift while dragging in canvas to pan.</div>
         </div>
-        <button id="versionPickerBtn" aria-haspopup="dialog" aria-expanded="false" title="Choose game version">v0.9.0</button>
+        <button
+          id="fullscreenToggleBtn"
+          class="fullscreen-switch"
+          type="button"
+          role="switch"
+          aria-checked="false"
+          aria-label="Fullscreen mode"
+          title="Toggle fullscreen mode"
+        >
+          <span>Fullscreen</span>
+          <span class="fullscreen-switch-track" aria-hidden="true"></span>
+        </button>
+        <button id="versionPickerBtn" aria-haspopup="dialog" aria-expanded="false" title="Choose game version">v0.9.1</button>
         <div id="versionPickerMenu" aria-label="Game versions" role="dialog">
           <div id="versionPickerHeader">
             <span id="versionPickerTitle">Choose Version</span>
@@ -529,6 +628,13 @@
         </div>
       </div>
     </div>
+    <audio
+      id="menuMusic"
+      src="theme_bg/Frozen-Wonder.ogg"
+      loop
+      autoplay
+      preload="auto"
+    ></audio>
     <audio id="bgSunnyMusic" loop crossorigin="anonymous" preload="none"></audio>
     <audio id="bgMoonyMusic" loop crossorigin="anonymous" preload="none"></audio>
     <audio id="bgToyBoxMusic" loop crossorigin="anonymous" preload="none"></audio>

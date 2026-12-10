@@ -92,13 +92,16 @@
           customLevelDraft = null,
           makerPanelDragState = null,
           classicRevampedFacing = 1;
-        let postTutorialTourTimers = [];
+        let postTutorialTourSteps = [];
+        let postTutorialTourIndex = 0;
         const canvas = document.getElementById("canvas"),
           mainCtx = canvas.getContext("2d"),
           container = document.getElementById("container"),
           cpNotif = document.getElementById("cp-notif"),
           tutorialHintEl = document.getElementById("tutorialHint"),
           tourExplainEl = document.getElementById("tourExplain");
+        const tourExplainTextEl = document.getElementById("tourExplainText");
+        const tourContinueBtn = document.getElementById("tourContinueBtn");
         const versionPickerBtn = document.getElementById("versionPickerBtn");
         const versionPickerMenu = document.getElementById("versionPickerMenu");
         const versionPickerTitle = document.getElementById("versionPickerTitle");
@@ -164,8 +167,8 @@
         document.getElementById("best").textContent = bestLevel;
 
         const fallbackVersionData = {
-          currentVersion: "v0.9.0",
-          versions: [{ label: "v0.9.0 (Current)", path: "./", current: true }],
+          currentVersion: "v0.9.1",
+          versions: [{ label: "v0.9.1 (Current)", path: "./", current: true }],
         };
         const versionData = window.VR_VERSION_DATA || fallbackVersionData;
         const currentGameVersion =
@@ -601,7 +604,32 @@
           wells = [],
           currentTheme = "classic",
           infiniteInvincibility = false;
+        const menuMusic = document.getElementById("menuMusic");
         const { themes, getLavaFx, getWellFx } = window.VR_THEME_DATA;
+
+        function syncMenuMusicVolume() {
+          if (menuMusic) {
+            menuMusic.volume = musicMuted ? 0 : musicVol * masterVol;
+          }
+        }
+
+        function playMenuMusic() {
+          if (!menuMusic) return;
+          syncMenuMusicVolume();
+          const playAttempt = menuMusic.play();
+          if (playAttempt) {
+            playAttempt.catch((error) => {
+              if (!["NotAllowedError", "AbortError"].includes(error.name)) {
+                console.error("Unable to play Frozen-Wonder menu music.", error);
+              }
+            });
+          }
+        }
+
+        function stopMenuMusic() {
+          if (menuMusic) menuMusic.pause();
+        }
+
         const themeBackgroundImages = {};
         const themeGoalImages = {};
         const themePlayerImages = {};
@@ -1343,84 +1371,138 @@
           SPEED_ZONE_CHANCE = 0.33,
           FAKE_HAZARD_START_LEVEL = 70,
           FAKE_HAZARD_CHANCE = 0.12;
-        const tutorialGuide = [
+        const tutorialStages = [
           {
-            minX: 0,
-            text: "Start easy: move with A/D or Arrows and jump with W/Up/Space.",
+            title: "Move and jump",
+            instructions: "Use A/D or arrows to move and W, Up, or Space to jump. Press L or use the bottom-left switch for fullscreen.",
+            requiredActions: ["move", "jump"],
+            layout: "move-jump",
+            goalY: 220,
           },
           {
-            minX: 260,
-            text: "Hold Shift to run for longer jumps.",
+            title: "Run",
+            instructions: "Hold Shift while moving to run, then reach the exit.",
+            requiredActions: ["run"],
+            layout: "run",
           },
           {
-            minX: 540,
-            text: "Double jump: you get one extra jump in the air, then it resets on landing.",
+            title: "Double jump",
+            instructions: "Jump, then press jump again while you are still in the air.",
+            requiredActions: ["doubleJump"],
+            layout: "double-jump",
+            goalY: 210,
           },
           {
-            minX: 700,
-            text: "Press Q to dash: a quick burst of speed with cooldown.",
+            title: "Dash",
+            instructions: "Press Q to dash, then reach the exit.",
+            requiredActions: ["dash"],
+            layout: "dash",
           },
           {
-            minX: 860,
-            text: "Moving platform: keep your jump timing and ride it safely.",
+            title: "Moving platforms",
+            instructions: "Jump onto the moving platform and ride it to the other side.",
+            requiredActions: ["movingPlatform"],
+            layout: "moving-platform",
+            goalY: 260,
           },
           {
-            minX: 1120,
-            text: "Blue phase platform blinks in and out. Wait for solid timing.",
+            title: "Phase platforms",
+            instructions: "Wait for the blue platform to appear, land on it, then reach the exit.",
+            requiredActions: ["phasePlatform"],
+            layout: "phase-platform",
+            goalY: 265,
           },
           {
-            minX: 1360,
-            text: "Speed zones: teal boosts you, amber slows you down.",
+            title: "Speed zones",
+            instructions: "Cross both zones: teal boosts your speed and amber slows you down.",
+            requiredActions: ["boostZone", "slowZone"],
+            layout: "speed-zones",
           },
           {
-            minX: 1700,
-            text: "Hazards start here: spikes hurt on contact, so clear them cleanly.",
+            title: "Clear the spikes",
+            instructions: "Jump over the spikes and get safely to the other side.",
+            requiredActions: ["jump", "spikeClear"],
+            layout: "spikes",
           },
           {
-            minX: 1960,
-            text: "Seekers slide side to side. Watch their rhythm before jumping.",
+            title: "Seekers",
+            instructions: "Avoid the moving seeker and reach the far side of its platform.",
+            requiredActions: ["seekerClear"],
+            layout: "seeker",
           },
           {
-            minX: 2260,
-            text: "Sinking platforms drop after touch, so keep moving.",
+            title: "Sinking platforms",
+            instructions: "Land on the sinking platform, then keep moving before it drops.",
+            requiredActions: ["sinkingPlatform", "sinkingEscape"],
+            layout: "sinking",
+            goalY: 260,
           },
           {
-            minX: 2480,
-            text: "Fake hazards can look dangerous but are harmless. Learn the difference.",
+            title: "Fake hazards",
+            instructions: "This ghost hazard is harmless. Move through it to prove it is fake.",
+            requiredActions: ["fakeHazard"],
+            layout: "fake-hazard",
           },
           {
-            minX: 2660,
-            text: "Collect the shield for one extra save against danger.",
+            title: "Shield power-up",
+            instructions: "Collect the shield power-up; it protects you from one hit.",
+            requiredActions: ["shield"],
+            layout: "shield",
           },
           {
-            minX: 2920,
-            text: "Gravity wells pull you inward. Keep momentum and jump early to escape.",
+            title: "Gravity wells",
+            instructions: "Enter the purple well's pull, avoid its deadly core, then use movement and jumps to escape.",
+            requiredActions: ["gravityWell", "wellEscape"],
+            layout: "gravity-well",
           },
           {
-            minX: 3140,
-            text: "Lava walls rise and fall in cycles. Time your crossing.",
+            title: "Lava walls",
+            instructions: "Lava rises and falls in cycles. Time a jump through the opening and get across.",
+            requiredActions: ["jump", "lavaClear"],
+            layout: "lava",
           },
           {
-            minX: 3920,
-            text: "Run Mode checkpoints save every 5 levels. Reach one to set your restart point.",
+            title: "Checkpoints and restarts",
+            instructions: "In Run Mode, checkpoints save every 5 levels and set your restart point. R restarts there; Shift+R confirms a full restart.",
+            requiredActions: [],
+            layout: "info",
           },
           {
-            minX: 4120,
-            text: "Quick restart keys: press R for checkpoint restart, or Shift+R for full restart with confirmation.",
+            title: "Hazard unlocks",
+            instructions: "Run Mode unlocks: L10 spikes, L15 lava, L20 moving platforms, L30 phase, L35 shields, L40 speed zones and seekers, L50 sinking, L55 wells, L70 fake hazards.",
+            requiredActions: [],
+            layout: "info",
           },
           {
-            minX: 4320,
-            text: "Obstacle unlocks: L10 spikes, L15 lava, L20 moving, L30 phase, L35 shield, L40 speed+seekers, L50 sinking, L55 wells, L70 fake hazards.",
-          },
-          {
-            minX: 4540,
-            text: "Achievements are tracked in Run Mode; check them from the pause menu.",
-          },
-          {
-            minX: 4760,
-            text: "Final stretch. Reach the goal, then review settings and notes after completion.",
+            title: "Achievements",
+            instructions: "Run Mode achievements are tracked here. Press P, open Achievements, then Back and Resume.",
+            requiredActions: ["achievements"],
+            layout: "achievements",
           },
         ];
+        const tutorialActionLabels = {
+          move: "move",
+          jump: "jump",
+          run: "run while holding Shift",
+          doubleJump: "double jump",
+          dash: "dash with Q",
+          movingPlatform: "ride the moving platform",
+          phasePlatform: "land on the phase platform",
+          boostZone: "cross the teal boost zone",
+          slowZone: "cross the amber slow zone",
+          spikeClear: "get past the spikes",
+          seekerClear: "get past the seeker",
+          sinkingPlatform: "land on the sinking platform",
+          sinkingEscape: "move off the sinking platform",
+          fakeHazard: "walk through the fake hazard",
+          shield: "collect the shield",
+          gravityWell: "enter the gravity well",
+          wellEscape: "move out of the gravity well",
+          lavaClear: "get past the lava wall",
+          achievements: "open the Achievements page",
+        };
+        let tutorialStageIndex = 0;
+        let tutorialActions = new Set();
         let tutorialHintText = "";
 
         function setLevelDisplay() {
@@ -1850,16 +1932,35 @@
           }
         }
 
+        function getTutorialMissingActions() {
+          const stage = tutorialStages[tutorialStageIndex];
+          return stage.requiredActions.filter((action) => !tutorialActions.has(action));
+        }
+
+        function markTutorialAction(action) {
+          if (
+            !tutorialMode ||
+            !tutorialStages[tutorialStageIndex].requiredActions.includes(action)
+          ) {
+            return;
+          }
+          if (tutorialActions.has(action)) return;
+          tutorialActions.add(action);
+          updateTutorialHint();
+        }
+
         function updateTutorialHint() {
           if (!tutorialMode) return;
-          let nextText = tutorialGuide[0].text;
-          for (let i = 0; i < tutorialGuide.length; i++) {
-            if (player.x >= tutorialGuide[i].minX) {
-              nextText = tutorialGuide[i].text;
-            } else {
-              break;
-            }
-          }
+          const stage = tutorialStages[tutorialStageIndex];
+          const missingActions = getTutorialMissingActions();
+          const progressText = missingActions.length
+            ? `Try: ${missingActions.map((action) => tutorialActionLabels[action]).join(", ")}.`
+            : stage.requiredActions.length
+              ? "Practice complete. Reach the exit to continue."
+              : "Read this tip, then reach the exit.";
+          const nextText =
+            `CHALLENGE ${tutorialStageIndex + 1}/${tutorialStages.length} - ${stage.title}. ` +
+            `${stage.instructions} ${progressText}`;
           if (nextText !== tutorialHintText) {
             tutorialHintText = nextText;
             tutorialHintEl.textContent = nextText;
@@ -2287,144 +2388,159 @@
 
         function generateTutorialLevel() {
           customLevelShieldItems = [];
-          shieldItem = {
-            x: 2725,
-            y: 160,
-            w: 20,
-            h: 20,
-            collected: false,
-          };
-          wells = [
-            { x: 3040, y: 238, r: 95, core: 10 },
-            { x: 4300, y: 225, r: 105, core: 10 },
-          ];
-          hazards = [
-            {
-              type: "lava",
-              x: 3240,
-              w: 28,
-              y: 400,
-              h: 0,
-              maxH: 100,
-              speed: 1,
-              rising: true,
-              hold: 0,
-              holdMax: 100,
-              warned: false,
-            },
-            {
-              type: "lava",
-              x: 4400,
-              w: 28,
-              y: 400,
-              h: 0,
-              maxH: 110,
-              speed: 1.15,
-              rising: true,
-              hold: 0,
-              holdMax: 90,
-              warned: false,
-            },
-          ];
+          shieldItem = null;
+          wells = [];
+          hazards = [];
 
-          platforms = [
-            makeTutorialPlatform(0, 350, 520, { h: 50 }),
-            makeTutorialPlatform(610, 300, 140),
-            makeTutorialPlatform(840, 260, 130, {
-              moveRange: 70,
-              moveSpeed: 1.35,
-            }),
-            makeTutorialPlatform(1050, 240, 130, {
-              isPhase: true,
-            }),
-            makeTutorialPlatform(1270, 250, 150, {
-              hasSpeedZone: true,
-              speedZoneType: "boost",
-              speedZoneX: 35,
-              speedZoneW: 80,
-              speedZoneDuration: 420,
-              speedZoneMul: 1.6,
-            }),
-            makeTutorialPlatform(1500, 250, 145, {
-              hasSpeedZone: true,
-              speedZoneType: "slow",
-              speedZoneX: 34,
-              speedZoneW: 72,
-              speedZoneDuration: 360,
-              speedZoneMul: 0.6,
-            }),
-            makeTutorialPlatform(1730, 250, 160, {
-              hasSpike: true,
-              spikeX: 62,
-              spikeW: 26,
-              spikeH: 13,
-              spikeShape: "wide",
-            }),
-            makeTutorialPlatform(1980, 232, 150, {
-              hasSeeker: true,
-              seekerW: 18,
-              seekerH: 14,
-              seekerShape: "split",
-            }),
-            makeTutorialPlatform(2230, 250, 145, {
-              isSinking: true,
-            }),
-            makeTutorialPlatform(2460, 230, 150, {
-              hasFakeHazard: true,
-              fakeType: "ghostSpike",
-              fakeX: 72,
-              fakeW: 22,
-              fakeH: 16,
-            }),
-            makeTutorialPlatform(2680, 225, 150),
-            makeTutorialPlatform(2900, 210, 160),
-            makeTutorialPlatform(3160, 230, 155),
-            makeTutorialPlatform(3400, 210, 150, {
-              hasSpike: true,
-              spikeX: 52,
-              spikeW: 24,
-              spikeH: 15,
-              spikeShape: "split",
-            }),
-            makeTutorialPlatform(3620, 245, 170),
-            makeTutorialPlatform(3860, 230, 180),
-            makeTutorialPlatform(4120, 220, 155, {
-              isPhase: true,
-              hasSpeedZone: true,
-              speedZoneType: "boost",
-              speedZoneX: 40,
-              speedZoneW: 70,
-              speedZoneDuration: 380,
-              speedZoneMul: 1.55,
-            }),
-            makeTutorialPlatform(4360, 220, 150, {
-              hasSeeker: true,
-              seekerW: 16,
-              seekerH: 14,
-              seekerShape: "wide",
-              hasSpeedZone: true,
-              speedZoneType: "slow",
-              speedZoneX: 18,
-              speedZoneW: 48,
-              speedZoneDuration: 330,
-              speedZoneMul: 0.58,
-            }),
-            makeTutorialPlatform(4600, 190, 160, {
-              hasFakeHazard: true,
-              fakeType: "ghostBlock",
-              fakeX: 96,
-              fakeW: 24,
-              fakeH: 16,
-            }),
-            makeTutorialPlatform(4820, 225, 170, {
-              isSinking: true,
-            }),
-            makeTutorialPlatform(5060, 210, 180),
-            makeTutorialPlatform(5300, 220, 170),
-          ];
+          const stage = tutorialStages[tutorialStageIndex];
+          switch (stage.layout) {
+            case "move-jump":
+              platforms = [
+                makeTutorialPlatform(0, 350, 230, { h: 50 }),
+                makeTutorialPlatform(320, 305, 180),
+                makeTutorialPlatform(560, 260, 220),
+              ];
+              break;
+            case "run":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              break;
+            case "double-jump":
+              platforms = [
+                makeTutorialPlatform(0, 350, 210, { h: 50 }),
+                makeTutorialPlatform(270, 300, 155),
+                makeTutorialPlatform(480, 250, 280),
+              ];
+              break;
+            case "dash":
+              platforms = [
+                makeTutorialPlatform(0, 350, 260, { h: 50 }),
+                makeTutorialPlatform(390, 350, 370, { h: 50 }),
+              ];
+              break;
+            case "moving-platform":
+              platforms = [
+                makeTutorialPlatform(0, 350, 190, { h: 50 }),
+                makeTutorialPlatform(260, 310, 140, {
+                  moveRange: 45,
+                  moveSpeed: 1.5,
+                }),
+                makeTutorialPlatform(490, 310, 270, { h: 50 }),
+              ];
+              break;
+            case "phase-platform":
+              platforms = [
+                makeTutorialPlatform(0, 350, 190, { h: 50 }),
+                makeTutorialPlatform(250, 305, 140, { isPhase: true }),
+                makeTutorialPlatform(440, 305, 320, { h: 50 }),
+              ];
+              break;
+            case "speed-zones":
+              platforms = [
+                makeTutorialPlatform(0, 350, 370, {
+                  h: 50,
+                  hasSpeedZone: true,
+                  speedZoneType: "boost",
+                  speedZoneX: 120,
+                  speedZoneW: 70,
+                  speedZoneDuration: 240,
+                  speedZoneMul: 1.6,
+                }),
+                makeTutorialPlatform(370, 350, 390, {
+                  h: 50,
+                  hasSpeedZone: true,
+                  speedZoneType: "slow",
+                  speedZoneX: 80,
+                  speedZoneW: 70,
+                  speedZoneDuration: 240,
+                  speedZoneMul: 0.6,
+                }),
+              ];
+              break;
+            case "spikes":
+              platforms = [
+                makeTutorialPlatform(0, 350, 760, {
+                  h: 50,
+                  hasSpike: true,
+                  spikeX: 270,
+                  spikeW: 42,
+                  spikeH: 18,
+                  spikeShape: "wide",
+                }),
+              ];
+              break;
+            case "seeker":
+              platforms = [
+                makeTutorialPlatform(0, 350, 200, { h: 50 }),
+                makeTutorialPlatform(200, 350, 400, {
+                  h: 50,
+                  hasSeeker: true,
+                  seekerX: 180,
+                  seekerW: 24,
+                  seekerH: 16,
+                  seekerShape: "split",
+                }),
+                makeTutorialPlatform(600, 350, 160, { h: 50 }),
+              ];
+              break;
+            case "sinking":
+              platforms = [
+                makeTutorialPlatform(0, 350, 190, { h: 50 }),
+                makeTutorialPlatform(250, 310, 150, { isSinking: true }),
+                makeTutorialPlatform(470, 350, 290, { h: 50 }),
+              ];
+              break;
+            case "fake-hazard":
+              platforms = [
+                makeTutorialPlatform(0, 350, 760, {
+                  h: 50,
+                  hasFakeHazard: true,
+                  fakeType: "ghostSpike",
+                  fakeX: 270,
+                  fakeW: 40,
+                  fakeH: 18,
+                }),
+              ];
+              break;
+            case "shield":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              shieldItem = {
+                x: 360,
+                y: 320,
+                w: 20,
+                h: 20,
+                collected: false,
+              };
+              break;
+            case "gravity-well":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              wells = [{ x: 360, y: 310, r: 110, core: 10 }];
+              break;
+            case "lava":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              hazards = [
+                {
+                  type: "lava",
+                  x: 350,
+                  w: 38,
+                  y: 400,
+                  h: 0,
+                  maxH: 100,
+                  speed: 1.8,
+                  rising: true,
+                  hold: 0,
+                  holdMax: 90,
+                  warned: false,
+                },
+              ];
+              break;
+            case "info":
+            case "achievements":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              break;
+          }
 
-          goal.x = 5530;
-          goal.y = 175;
+          goal.x = 700;
+          goal.y = stage.goalY ?? 310;
           goal.w = 40;
           goal.h = 40;
           tutorialHintText = "";
@@ -2456,6 +2572,34 @@
           noMoveStartMoved = false;
           noMoveStartX = player.x;
           speedDemonRunHeldThisLevel = !!(keys["ShiftLeft"] || keys["ShiftRight"]);
+        }
+
+        function resetTutorialPlayer() {
+          for (const code of [
+            "ArrowLeft",
+            "ArrowRight",
+            "KeyA",
+            "KeyD",
+            "KeyW",
+            "ArrowUp",
+            "Space",
+            "ShiftLeft",
+            "ShiftRight",
+            "KeyQ",
+          ]) {
+            keys[code] = 0;
+          }
+          resetPlayerForRun(330);
+          player.momentumX = 0;
+          player.grounded = false;
+          player.hasShield = false;
+          player.spaghettified = false;
+          player.deathScale = 1;
+          player.deathRotate = 0;
+          player.standPlatform = null;
+          player.speedZoneTimer = 0;
+          player.speedZoneType = null;
+          player.speedZoneMul = 1;
         }
 
         function die() {
@@ -2500,10 +2644,11 @@
           setTimeout(() => (container.style.borderColor = "#333"), 200);
           if (tutorialMode) {
             generateTutorialLevel();
+            resetTutorialPlayer();
           } else {
             generateLevel();
+            resetPlayerForRun(330);
           }
-          resetPlayerForRun(330);
           player.hasShield = false;
           player.spaghettified = false;
           player.deathScale = 1;
@@ -2640,6 +2785,7 @@
           player.grounded = false;
           player.jumpBuffer = 0;
           if (useAirJump) player.hasAirJump = false;
+          markTutorialAction(useAirJump ? "doubleJump" : "jump");
 
           // Count only run-mode jumps (exclude tutorial and speedrun achievements).
           if (!tutorialMode && !speedRunMode) {
@@ -2688,6 +2834,15 @@
             return;
           }
           if (tutorialMode) {
+            if (tutorialStageIndex < tutorialStages.length - 1) {
+              play.cp();
+              tutorialStageIndex++;
+              tutorialActions.clear();
+              generateTutorialLevel();
+              resetTutorialPlayer();
+              return;
+            }
+            running = false;
             play.cp();
             const prevText = cpNotif.textContent;
             cpNotif.textContent = "Tutorial Complete! Showing settings + notes next...";
@@ -2869,6 +3024,11 @@
             }
           }
           if (activeSpeedZone) {
+            if (activeSpeedZone.speedZoneType === "boost") {
+              markTutorialAction("boostZone");
+            } else if (activeSpeedZone.speedZoneType === "slow") {
+              markTutorialAction("slowZone");
+            }
             if (player.speedZoneType === activeSpeedZone.speedZoneType) {
               player.speedZoneTimer = Math.max(
                 player.speedZoneTimer,
@@ -2905,6 +3065,7 @@
           const dashPressed = dashKeyDown && !player.dashHeld;
           player.dashHeld = dashKeyDown;
           if (dashPressed && player.dashCooldown === 0 && player.dashTimer === 0) {
+            markTutorialAction("dash");
             player.dashTimer = player.dashDuration;
             // Determine dash direction based on current momentum or input
             let dashDir = player.momentumX !== 0 ? Math.sign(player.momentumX) : 
@@ -2935,6 +3096,10 @@
             (keys["ArrowRight"] || keys["KeyD"] ? 1 : 0) -
             (keys["ArrowLeft"] || keys["KeyA"] ? 1 : 0);
           if (inputDir !== 0) {
+            markTutorialAction("move");
+            if (keys["ShiftLeft"] || keys["ShiftRight"]) {
+              markTutorialAction("run");
+            }
             noMoveStartMoved = true;
             player.momentumX += inputDir * 0.6;
             player.momentumX = Math.max(-s, Math.min(s, player.momentumX));
@@ -2959,6 +3124,7 @@
               dy = w.y - (player.y + 10),
               dist = Math.sqrt(dx * dx + dy * dy);
             if (dist < w.r) {
+              markTutorialAction("gravityWell");
               let f = (1 - dist / w.r) * 1.1;
               player.vx += (dx / dist) * f;
               player.vy += (dy / dist) * f;
@@ -3128,6 +3294,13 @@
               }
             }
             if (carryPlatform) {
+              if (
+                carryPlatform.moveRange > 0 &&
+                ((carryPlatform.deltaX || 0) !== 0 ||
+                  (carryPlatform.deltaY || 0) !== 0)
+              ) {
+                markTutorialAction("movingPlatform");
+              }
               resolvedX += carryPlatform.deltaX || 0;
               resolvedY += carryPlatform.deltaY || 0;
             }
@@ -3181,7 +3354,11 @@
                     resolvedY += p.deltaY || 0;
                     inheritedLandingMove = true;
                   }
-                  if (p.isSinking) p.isTouched = true;
+                  if (p.isSinking) {
+                    p.isTouched = true;
+                    markTutorialAction("sinkingPlatform");
+                  }
+                  if (p.isPhase) markTutorialAction("phasePlatform");
                   player.standPlatform = p;
                   if (!wasGrounded) {
                     player.stretchX = 1.5;
@@ -3212,6 +3389,7 @@
             ) {
               s.collected = true;
               player.hasShield = true;
+              markTutorialAction("shield");
               play.wn();
               break;
             }
@@ -3277,6 +3455,46 @@
           if (Math.abs(player.x - noMoveStartX) > 1.5) {
             noMoveStartMoved = true;
           }
+          if (tutorialMode) {
+            for (const p of platforms) {
+              if (
+                p.hasSpike &&
+                player.x > p.x + p.spikeX + p.spikeW
+              ) {
+                markTutorialAction("spikeClear");
+              }
+              if (p.hasSeeker && player.x > p.x + p.w) {
+                markTutorialAction("seekerClear");
+              }
+              if (
+                p.isSinking &&
+                tutorialActions.has("sinkingPlatform") &&
+                inputDir !== 0 &&
+                player.x > p.x + p.w
+              ) {
+                markTutorialAction("sinkingEscape");
+              }
+              if (
+                p.hasFakeHazard &&
+                player.x > p.x + p.fakeX + p.fakeW
+              ) {
+                markTutorialAction("fakeHazard");
+              }
+            }
+            for (const hazard of hazards) {
+              if (hazard.type === "lava" && player.x > hazard.x + hazard.w) {
+                markTutorialAction("lavaClear");
+              }
+            }
+            if (tutorialActions.has("gravityWell") && inputDir !== 0) {
+              const stillInsideWell = wells.some((well) => {
+                const dx = well.x - (player.x + 10);
+                const dy = well.y - (player.y + 10);
+                return Math.sqrt(dx * dx + dy * dy) < well.r;
+              });
+              if (!stillInsideWell) markTutorialAction("wellEscape");
+            }
+          }
           if (tutorialMode) updateTutorialHint();
           if (player.grounded) player.hasAirJump = true; // always restore while touching ground
           if (!player.grounded) player.standPlatform = null;
@@ -3293,6 +3511,17 @@
             player.y + player.h > goal.y &&
             player.y < goal.y + goal.h
           ) {
+            if (tutorialMode) {
+              const missingActions = getTutorialMissingActions();
+              if (missingActions.length) {
+                const hint =
+                  `Try ${missingActions.map((action) => tutorialActionLabels[action]).join(", ")} ` +
+                  "before reaching the exit.";
+                tutorialHintText = hint;
+                tutorialHintEl.textContent = hint;
+                return;
+              }
+            }
             win();
             return;
           }
@@ -6550,13 +6779,10 @@
         }
 
         function clearPostTutorialTour() {
-          for (const timerId of postTutorialTourTimers) clearTimeout(timerId);
-          postTutorialTourTimers = [];
-        }
-
-        function queuePostTutorialTourStep(delay, action) {
-          const timerId = setTimeout(action, delay);
-          postTutorialTourTimers.push(timerId);
+          postTutorialTourSteps = [];
+          postTutorialTourIndex = 0;
+          tourExplainTextEl.textContent = "";
+          tourExplainEl.style.display = "none";
         }
 
         function showPauseTourPage(pageId) {
@@ -6565,12 +6791,36 @@
             "settingsPage",
             "audioPage",
             "themePage",
+            "mobileSupportPage",
+            "screenSizePage",
             "tutorialNotesPage",
             "cheatsPage",
+            "achievementsPage",
           ];
           for (const id of pageIds) {
             document.getElementById(id).style.display = id === pageId ? "flex" : "none";
           }
+        }
+
+        function showPostTutorialTourStep() {
+          const step = postTutorialTourSteps[postTutorialTourIndex];
+          if (!step) {
+            returnToStartMenu();
+            return;
+          }
+          showPauseTourPage(step.page);
+          tourExplainTextEl.textContent = step.text;
+          tourContinueBtn.textContent =
+            postTutorialTourIndex === postTutorialTourSteps.length - 1
+              ? "Finish"
+              : "Continue";
+          tourExplainEl.style.display = "flex";
+        }
+
+        function advancePostTutorialTour() {
+          if (!showingPostTutorialSettings) return;
+          postTutorialTourIndex++;
+          showPostTutorialTourStep();
         }
 
         function runPostTutorialSettingsTour() {
@@ -6584,22 +6834,26 @@
           setTopControlsVisible(false);
           document.getElementById("pauseMenu").style.display = "flex";
 
-          const steps = [
+          postTutorialTourSteps = [
             {
               page: "settingsPage",
-              text: "Settings tour: this menu leads to Audio, Theme, and Tutorial Notes.",
+              text: "Settings include Audio, Visuals, Mobile Support, Screen Size, and Tutorial Notes. Press Continue to explore each page.",
             },
             {
               page: "audioPage",
-              text: "Audio: Master controls all sound, Music controls soundtrack, SFX controls effects.",
-            },
-            {
-              page: "audioPage",
-              text: "Mute buttons let you instantly toggle Music and SFX.",
+              text: "Audio: Master controls all sound. Music and SFX have separate volume sliders and mute buttons.",
             },
             {
               page: "themePage",
-              text: "Theme changes visuals and music. 8-bit filter.",
+              text: "Visuals: choose a theme, toggle the 8-bit filter, or simplify the background.",
+            },
+            {
+              page: "mobileSupportPage",
+              text: "Mobile Support: enable on-screen controls and customize their layout.",
+            },
+            {
+              page: "screenSizePage",
+              text: "Screen Size: adjust the game scale. Fullscreen can also be toggled with L or the bottom-left switch.",
             },
             {
               page: "cheatsPage",
@@ -6614,24 +6868,9 @@
               text: "Tutorial Notes has the full recap. Reopen it anytime from Settings.",
             },
           ];
-
-          let elapsed = 120;
-          const stepDuration = 3500;
-          for (const step of steps) {
-            queuePostTutorialTourStep(elapsed, () => {
-              if (!showingPostTutorialSettings) return;
-              showPauseTourPage(step.page);
-              tourExplainEl.textContent = step.text;
-              tourExplainEl.style.display = "block";
-            });
-            elapsed += stepDuration;
-          }
-
-          queuePostTutorialTourStep(elapsed + 700, () => {
-            if (!showingPostTutorialSettings) return;
-            tourExplainEl.style.display = "none";
-            returnToStartMenu();
-          });
+          postTutorialTourIndex = 0;
+          tourContinueBtn.onclick = advancePostTutorialTour;
+          showPostTutorialTourStep();
         }
 
         function returnToStartMenu() {
@@ -6645,6 +6884,8 @@
           speedRunGameOverMode = false;
           updateHudModeUi();
           showingPostTutorialSettings = false;
+          tutorialStageIndex = 0;
+          tutorialActions.clear();
           setTutorialUiVisible(false);
           running = false;
           isPaused = false;
@@ -6655,7 +6896,7 @@
           if (m) m.pause();
           cpNotif.textContent = "Checkpoint Reached";
           cpNotif.style.opacity = "0";
-          tourExplainEl.textContent = "";
+          tourExplainTextEl.textContent = "";
           tourExplainEl.style.display = "none";
           document.getElementById("topControls").style.display = "none";
           document.getElementById("pauseMenu").style.display = "none";
@@ -6666,6 +6907,7 @@
           document.getElementById("speedRunMenu").style.display = "none";
           document.getElementById("speedRunTimer").classList.remove("active");
           document.getElementById("startMenu").style.display = "flex";
+          playMenuMusic();
           canvas.style.cursor = "default";
         }
 
@@ -6743,6 +6985,7 @@
 
         function startSelectedMode(isTutorial) {
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
           makerMode = false;
           makerTesting = false;
@@ -6750,6 +6993,8 @@
           playingSharedLevel = false;
           document.getElementById("levelMakerPanel").style.display = "none";
           tutorialMode = isTutorial;
+          tutorialStageIndex = 0;
+          tutorialActions.clear();
           speedRunMode = false;
           updateHudModeUi();
           showingPostTutorialSettings = false;
@@ -6764,10 +7009,11 @@
 
           if (tutorialMode) {
             generateTutorialLevel();
+            resetTutorialPlayer();
           } else {
             generateLevel();
+            resetPlayerForRun(330);
           }
-          resetPlayerForRun(330);
 
           const m = document.getElementById("bgMusic");
           if (m && themes[currentTheme] && themes[currentTheme].music) {
@@ -6788,6 +7034,7 @@
 
         function startCustomLevelPlay(levelData, fromMaker = false) {
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
           tutorialMode = false;
           speedRunMode = false;
@@ -6830,6 +7077,7 @@
 
         function enterLevelMakerMode() {
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
           tutorialMode = false;
           speedRunMode = false;
@@ -7535,6 +7783,7 @@
         // Goal: reach level 100 as quickly as possible without dying (any death = game over)
         function startSpeedRunMode() {
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
           speedRunMode = true;
           updateHudModeUi();
@@ -7765,6 +8014,7 @@
           document.getElementById("mainPausePage").style.display = "flex";
         };
         document.getElementById("achievementsBtn").onclick = () => {
+          markTutorialAction("achievements");
           showPauseMenuPage("achievementsPage");
           renderAchievements();
         };
@@ -7888,6 +8138,7 @@
           updateScreenSizeUi();
           updateMobileSupportUi();
           updateAudioButtonsUi();
+          syncMenuMusicVolume();
           const m = document.getElementById("bgMusic");
           if (m) {
             if (themes[currentTheme].music) {
@@ -8085,6 +8336,7 @@
           if (m) {
             m.volume = musicMuted ? 0 : musicVol * masterVol;
           }
+          syncMenuMusicVolume();
           playSliderPreview("master", Number(e.target.value));
         };
         document.getElementById("musicSlider").oninput = (e) => {
@@ -8101,6 +8353,7 @@
             document.getElementById("musicMuteBtn").textContent = "Music: ON";
             updateAudioButtonsUi();
           }
+          syncMenuMusicVolume();
           playSliderPreview("music", Number(e.target.value));
         };
         document.getElementById("sfxSlider").oninput = (e) => {
@@ -8120,6 +8373,7 @@
           if (m) {
             m.volume = musicMuted ? 0 : musicVol * masterVol;
           }
+          syncMenuMusicVolume();
           updateAudioButtonsUi();
         };
         document.getElementById("sfxMuteBtn").onclick = () => {
@@ -8134,6 +8388,7 @@
           if (m) {
             m.volume = musicMuted ? 0 : musicVol * masterVol;
           }
+          syncMenuMusicVolume();
           updateAudioButtonsUi();
         };
         function updateThemeButtonsUi() {
@@ -8222,7 +8477,7 @@
 
         function updateFullscreenToggleUi() {
           if (!fullscreenToggleBtn) return;
-          fullscreenToggleBtn.textContent = "Fullscreen: " + (isGameFullscreen() ? "ON" : "OFF");
+          fullscreenToggleBtn.setAttribute("aria-checked", String(isGameFullscreen()));
         }
 
         async function toggleGameFullscreen() {
@@ -8599,6 +8854,17 @@
         updateMobileSupportUi();
         updateThemeButtonsUi();
         updateAudioButtonsUi();
+        const startMenuMusicFromInput = () => {
+          if (
+            !running &&
+            document.getElementById("startMenu").style.display !== "none"
+          ) {
+            playMenuMusic();
+          }
+        };
+        document.addEventListener("pointerdown", startMenuMusicFromInput, true);
+        document.addEventListener("keydown", startMenuMusicFromInput, true);
+        playMenuMusic();
 
         const activePointerToCode = new Map();
         function forceReleaseAllMobileInputs() {
@@ -8731,6 +8997,12 @@
           }
 
           if (typingInField) {
+            return;
+          }
+
+          if (e.code === "KeyL") {
+            e.preventDefault();
+            if (!e.repeat) toggleGameFullscreen();
             return;
           }
 
