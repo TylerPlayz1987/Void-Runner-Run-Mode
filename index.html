@@ -28,10 +28,14 @@
         </div>
         <div id="adminPanel" class="overlay" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="adminPanelTitle">
           <div class="admin-panel-box">
-            <h1 id="adminPanelTitle">ADMIN TEST PANEL</h1>
+            <h1 id="adminPanelTitle">Admin Panel</h1>
             <p class="admin-panel-warning">Client-side testing gate only; not secure. Using tools marks the run as CHEATS USED.</p>
             <div class="admin-panel-grid">
               <button id="adminFlyBtn" class="small-btn">Flight: OFF</button>
+              <label class="admin-panel-field admin-panel-speed" for="adminFlySpeedInput">
+                <span>Flight speed <output id="adminFlySpeedValue" for="adminFlySpeedInput">1x</output></span>
+                <input id="adminFlySpeedInput" type="range" min="0.25" max="5" step="0.25" value="1" />
+              </label>
               <button id="adminInvincibleBtn" class="small-btn">Invincibility: OFF</button>
               <label class="admin-panel-field" for="adminSpawnType">
                 Spawn object near player
@@ -69,7 +73,7 @@
               <button id="adminClearPowerupsBtn" class="small-btn">Clear Active Power-ups</button>
             </div>
             <div id="adminPanelMessage" class="admin-panel-message" role="status" aria-live="polite"></div>
-            <p class="admin-panel-hint">Press \ to toggle this drawer; gameplay continues while it is open. Delete Mode: close the drawer, then click a platform, hazard, gravity well, power-up, or goal to remove it. Flight uses movement keys; jump and crouch keys move vertically.</p>
+            <p class="admin-panel-hint">Press \ to toggle this drawer; gameplay continues while it is open. Delete Mode: close the drawer, then click a platform, hazard, gravity well, power-up, or goal to remove it. Flight uses movement keys; jump and crouch keys move vertically. Adjust flight speed with the slider; Shift still doubles it.</p>
             <button id="adminPanelCloseBtn" class="small-btn">Close</button>
           </div>
         </div>
@@ -231,10 +235,10 @@
               >&#x05D4;</text>
             </svg>
           </div>
-          <div id="startMenuVersionTag">v0.9.1 - XMAS Update!</div>
+          <div id="startMenuVersionTag">v0.9.2 - Overhaul Update</div>
           <button id="startBtn" style="width: 200px">Start</button>
           <button id="menuCodesBtn" style="width: 200px; margin-top: 8px; background: #fc3; color: #111">Codes</button>
-          <button id="adminPanelMenuBtn" class="small-btn" style="display: none; width: 200px; margin-top: 8px; background: #f44">Admin Test Panel (\)</button>
+          <button id="adminPanelMenuBtn" class="small-btn" style="display: none; width: 200px; margin-top: 8px; background: #f44">Admin Panel (\)</button>
           <button id="playSharedLevelBtn" style="width: 200px; margin-top: 8px; background: #3ad; color: #03131d">Play Custom Level</button>
           <button id="openChangelogBtn" class="small-btn" style="width: 200px; margin-top: 8px;">Changelog</button>
           <div id="codeFlashMessage">test done</div>
@@ -421,7 +425,7 @@
             ><button id="cheatsBtn" style="background: #fa0">
               Cheats/Debug</button
             ><button id="adminPanelPauseBtn" style="display: none; background: #f44">
-              Admin Test Panel (\)</button
+              Admin Panel (\)</button
             ><button
               id="exitTutorialBtn"
               class="small-btn"
@@ -718,7 +722,7 @@
           <span>Fullscreen</span>
           <span class="fullscreen-switch-track" aria-hidden="true"></span>
         </button>
-        <button id="versionPickerBtn" aria-haspopup="dialog" aria-expanded="false" title="Choose game version">v0.9.1</button>
+        <button id="versionPickerBtn" aria-haspopup="dialog" aria-expanded="false" title="Choose game version">v0.9.2</button>
         <div id="versionPickerMenu" aria-label="Game versions" role="dialog">
           <div id="versionPickerHeader">
             <span id="versionPickerTitle">Choose Version</span>
