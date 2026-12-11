@@ -13,6 +13,7 @@
         <button id="topMobileBtn" class="top-control-btn">Mobile</button>
         <button id="topThemeBtn" class="top-control-btn">Visuals</button>
         <button id="topCheatsBtn" class="top-control-btn">Cheats</button>
+        <button id="topAdminBtn" class="top-control-btn" style="display: none">Admin (\)</button>
       </div>
       <div id="container">
         <div id="ui-left">
@@ -24,6 +25,77 @@
           >
             Deaths: <span id="deaths">0</span>
           </div>
+        </div>
+        <div id="adminPanel" class="overlay" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="adminPanelTitle">
+          <div class="admin-panel-box">
+            <h1 id="adminPanelTitle">ADMIN TEST PANEL</h1>
+            <p class="admin-panel-warning">Client-side testing gate only; not secure. Using tools marks the run as CHEATS USED.</p>
+            <div class="admin-panel-grid">
+              <button id="adminFlyBtn" class="small-btn">Flight: OFF</button>
+              <button id="adminInvincibleBtn" class="small-btn">Invincibility: OFF</button>
+              <label class="admin-panel-field" for="adminSpawnType">
+                Spawn object near player
+                <select id="adminSpawnType">
+                  <option value="platform">Platform</option>
+                  <option value="movingPlatform">Moving Platform</option>
+                  <option value="phasePlatform">Phase Platform</option>
+                  <option value="sinkingPlatform">Sinking Platform</option>
+                  <option value="speedBoost">Speed Boost Platform</option>
+                  <option value="speedSlow">Slow Zone Platform</option>
+                  <option value="spike">Spikes</option>
+                  <option value="ghostSpike">Ghost Spikes</option>
+                  <option value="ghostBlock">Ghost Block</option>
+                  <option value="block">Block</option>
+                  <option value="seeker">Seeker</option>
+                  <option value="lavaWall">Lava Wall</option>
+                  <option value="lavaStatic">Static Lava</option>
+                  <option value="gravityWell">Gravity Well (Guaranteed Warp)</option>
+                  <option value="winterCrash">Snowy Town Car Crash</option>
+                  <option value="goal">Goal</option>
+                  <option value="shield">Shield Power-up</option>
+                  <option value="slowTime">Slow Time Power-up</option>
+                  <option value="extraLife">Extra Life Power-up</option>
+                </select>
+              </label>
+              <button id="adminSpawnBtn" class="small-btn">Spawn Object</button>
+              <button id="adminDeleteModeBtn" class="small-btn">Delete Mode: OFF</button>
+              <div class="admin-panel-field admin-panel-warp">
+                <label for="adminWarpInput">Warp to level</label>
+                <input type="number" id="adminWarpInput" min="1" step="1" placeholder="Level" />
+                <button id="adminWarpBtn" class="small-btn">Warp</button>
+              </div>
+              <button id="adminRestartLevelBtn" class="small-btn">Restart Current Level</button>
+              <button id="adminClearCrashBtn" class="small-btn">Clear Car Crash</button>
+              <button id="adminClearPowerupsBtn" class="small-btn">Clear Active Power-ups</button>
+            </div>
+            <div id="adminPanelMessage" class="admin-panel-message" role="status" aria-live="polite"></div>
+            <p class="admin-panel-hint">Press \ to toggle this drawer; gameplay continues while it is open. Delete Mode: close the drawer, then click a platform, hazard, gravity well, power-up, or goal to remove it. Flight uses movement keys; jump and crouch keys move vertically.</p>
+            <button id="adminPanelCloseBtn" class="small-btn">Close</button>
+          </div>
+        </div>
+        <div id="powerupBoxSlot" class="powerup-box-slot" role="status" aria-live="polite" aria-hidden="true">
+          <div class="powerup-box-visual">
+            <span id="powerupBoxIcon" class="powerup-box-icon" role="img" aria-label="Shield">
+              <svg data-powerup-icon="shield" viewBox="0 0 32 36" aria-hidden="true" focusable="false">
+                <path d="M16 2 28 6v10c0 8-4.8 14-12 18C8.8 30 4 24 4 16V6z" fill="#16aee0" stroke="#e5fbff" stroke-width="2" />
+                <path d="m10 17 4 4 8-9" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+              </svg>
+              <svg data-powerup-icon="slowTime" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+                <circle cx="18" cy="18" r="14" fill="#51439c" stroke="#e2dcff" stroke-width="2" />
+                <path d="M18 9v9l6 4" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+                <path d="M9 4 5 8M27 4l4 4" fill="none" stroke="#ffc96b" stroke-linecap="round" stroke-width="2" />
+              </svg>
+              <svg data-powerup-icon="extraLife" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+                <path d="M18 31 5.5 18.5C-1 11.5 8.5 2 16 8l2 2 2-2c7.5-6 17 3.5 10.5 10.5z" fill="#ed4b62" stroke="#ffe0e4" stroke-linejoin="round" stroke-width="2" />
+                <path d="m9 15 5-5" stroke="#fff" stroke-linecap="round" stroke-width="2" />
+              </svg>
+            </span>
+          </div>
+          <kbd>F</kbd>
+        </div>
+        <div id="activePowerupStatus" class="active-powerup-status" aria-live="polite">
+          <span id="slowTimeIndicator" class="active-powerup-indicator" style="display: none"></span>
+          <span id="extraLifeIndicator" class="active-powerup-indicator" style="display: none"></span>
         </div>
         <div id="ui-right">
           <div id="speedRunTimer">00:00</div>
@@ -50,9 +122,9 @@
 
         <div id="fullRestartConfirm">
           <div class="confirm-box">
-            <h2>Confirm Full Restart</h2>
-            <p>This will reset to Level 1 and clear your best score.</p>
-            <p style="color: #f88; margin-top: 8px;">Warning: all your achievements will be gone.</p>
+            <h2 id="fullRestartTitle">Confirm Full Restart</h2>
+            <p id="fullRestartDescription">This will reset to Level 1 and clear your best score.</p>
+            <p id="fullRestartWarning" style="color: #f88; margin-top: 8px;">Warning: all your achievements will be gone.</p>
             <button id="confirmFullRestartBtn" class="small-btn" style="background: #f44">Yes, Full Restart</button>
             <button id="cancelFullRestartBtn" class="small-btn">No, Go Back</button>
           </div>
@@ -162,6 +234,7 @@
           <div id="startMenuVersionTag">v0.9.1 - XMAS Update!</div>
           <button id="startBtn" style="width: 200px">Start</button>
           <button id="menuCodesBtn" style="width: 200px; margin-top: 8px; background: #fc3; color: #111">Codes</button>
+          <button id="adminPanelMenuBtn" class="small-btn" style="display: none; width: 200px; margin-top: 8px; background: #f44">Admin Test Panel (\)</button>
           <button id="playSharedLevelBtn" style="width: 200px; margin-top: 8px; background: #3ad; color: #03131d">Play Custom Level</button>
           <button id="openChangelogBtn" class="small-btn" style="width: 200px; margin-top: 8px;">Changelog</button>
           <div id="codeFlashMessage">test done</div>
@@ -214,10 +287,16 @@
             <h1>CHANGELOG</h1>
             <div id="changelogContent" class="stat" style="text-align: left; line-height: 1.45; max-width: 320px; max-height: 240px; overflow-y: auto;">
               <ul>
-                <li>Added a winter theme to the menus, with snowfall, festive lights, a tree, gifts, a lit Hanukkah menorah, a wooden dreidel, and a decorated shelf.</li>
+                <li>Added the Snowy Town theme.</li>
+                <li>Added the Santa's Workshop theme.</li>
+                <li>Reworked power-ups.</li>
+                <li>Ghost obstacles revamped.</li>
+                <li>Improved gravity wells.</li>
+                <li>Added a winter theme to the menus.</li>
                 <li>Added Frozen-Wonder menu music.</li>
-                <li>Reworked the tutorial into short, hands-on challenges covering the game’s topics.</li>
+                <li>Reworked the tutorial.</li>
                 <li>Made fullscreen easier to use with a menu toggle and the L key. Fullscreen menus are larger and fit the screen better.</li>
+                <li>Minor bug fixes.</li>
               </ul>
             </div>
             <button id="changelogBackBtn" class="small-btn" style="width: 200px; margin-top: 12px;">Back</button>
@@ -272,6 +351,8 @@
                 <div class="setting-item">
                   <span>THEME</span>
                   <div class="theme-buttons" id="speedRunThemeButtons">
+                    <button class="theme-btn" data-theme="winter">Snowy Town</button>
+                    <button class="theme-btn" data-theme="santasworkshop">Santa's Workshop</button>
                     <button class="theme-btn" data-theme="classic">Classic</button>
                     <button class="theme-btn" data-theme="classicrevamped" style="display: none">Classic Revamped</button>
                     <button class="theme-btn" data-theme="sunny">Sunny</button>
@@ -285,6 +366,13 @@
                     <button class="theme-btn" data-theme="catmodel" style="display: none">Sol</button>
                     <button class="theme-btn" data-theme="magma">Magma</button>
                     <button class="theme-btn" data-theme="stardust">Star-Dust</button>
+                    <button class="theme-btn" data-theme="pirate">Pirate</button>
+                    <button class="theme-btn" data-theme="jungle">Jungle</button>
+                    <button class="theme-btn" data-theme="neonrailyard">Neon Railyard</button>
+                    <button class="theme-btn" data-theme="crystalcavern">Crystal Cavern</button>
+                    <button class="theme-btn" data-theme="clockworkskyforge">Clockwork Skyforge</button>
+                    <button class="theme-btn" data-theme="strawberry" style="display: none">Strawberry</button>
+                    <button class="theme-btn" data-theme="blueberry" style="display: none">Blueberry</button>
                   </div>
                 </div>
               </div>
@@ -332,6 +420,8 @@
             ><button id="achievementsBtn">Achievements</button
             ><button id="cheatsBtn" style="background: #fa0">
               Cheats/Debug</button
+            ><button id="adminPanelPauseBtn" style="display: none; background: #f44">
+              Admin Test Panel (\)</button
             ><button
               id="exitTutorialBtn"
               class="small-btn"
@@ -381,6 +471,8 @@
               <div class="setting-item">
                 <span>THEME</span>
                 <div class="theme-buttons" id="themeButtons">
+                  <button class="theme-btn" data-theme="winter">Snowy Town</button>
+                  <button class="theme-btn" data-theme="santasworkshop">Santa's Workshop</button>
                   <button class="theme-btn" data-theme="classic">Classic</button>
                   <button class="theme-btn" data-theme="classicrevamped" style="display: none">Classic Revamped</button>
                   <button class="theme-btn" data-theme="sunny">Sunny</button>
@@ -399,6 +491,8 @@
                   <button class="theme-btn" data-theme="neonrailyard">Neon Railyard</button>
                   <button class="theme-btn" data-theme="crystalcavern">Crystal Cavern</button>
                   <button class="theme-btn" data-theme="clockworkskyforge">Clockwork Skyforge</button>
+                  <button class="theme-btn" data-theme="strawberry" style="display: none">Strawberry</button>
+                  <button class="theme-btn" data-theme="blueberry" style="display: none">Blueberry</button>
                 </div>
               </div>
               <div class="visual-settings-side">
@@ -448,17 +542,21 @@
                 <span>Dash: press Q for a fast burst in your current direction</span>
                 <span>Platforms: moving platforms carry you; phase platforms blink; sinking platforms drop after landing</span>
                 <span>Speed Zones: teal boosts speed; amber slows you down</span>
-                <span>Hazards: jump spikes, avoid seekers and rising lava; fake hazards are harmless</span>
-                <span>Shield: collect one to survive a single hit</span>
-                <span>Gravity Wells: pull inward; use momentum and early jumps to escape</span>
+                <span>Hazards: jump spikes, avoid seekers and rising lava; harmless ghost obstacles have a 30% chance to award a random power-up</span>
+                <span>Shield: blocks one hit; extra power-ups go into the one-slot box. Press F to drop the stored item, then pick it up to store or use it</span>
+                <span>Slow Time: moving platforms and hazards run at half speed for 5 seconds; your movement stays normal</span>
+                <span>Extra Life: in Run Mode, your next death restarts the current level once; practice it in the tutorial. It is unavailable in Speed Running and custom levels</span>
+                <span>Gravity Wells: pull inward; use momentum and early jumps to escape. In Run Mode and Speed Running, each entry has a 2% chance to warp you 5-10 levels forward.</span>
                 <span>Run Mode checkpoints save every 5 levels</span>
-                <span>Run Mode restart: R returns to your checkpoint; Shift+R confirms a full restart</span>
-                <span>Run Mode hazard unlocks: L10 spikes, L15 lava, L20 moving platforms, L30 phase, L35 shields, L40 speed zones + seekers, L50 sinking, L55 wells, L70 fake hazards</span>
+                <span>Run Mode restart: R returns to your checkpoint; Shift+R opens full restart confirmation. The tutorial previews this safely without resetting progress.</span>
+                <span>Run Mode hazard unlocks: L10 spikes, L15 lava, L20 moving platforms, L30 phase, L40 speed zones + seekers, L50 sinking, L55 wells, L70 ghosts + power-ups</span>
                 <span>Achievements are tracked in Run Mode and are available from the pause menu</span>
               </div>
               <div class="setting-item" style="text-align: left; line-height: 1.4">
                 <span>Settings: adjust master/music/SFX and toggle mutes</span>
                 <span>Themes: swap visual style and theme music (when available)</span>
+                <span>Snowy Town Theme: the player is a red present; occasional car crashes leave smoking, burning wrecks</span>
+                <span>Santa's Workshop Theme: travel through toy assembly, painting, gift wrapping, and sleigh loading; the workshop loops as you advance</span>
                 <span>Debug/Cheats: invincibility and level warp for testing</span>
                 <span>High Score: tracks best level only while cheats are not used</span>
                 <span>If cheats are used, high score text shows CHEATS USED</span>
@@ -569,6 +667,8 @@
           <div class="maker-inline-row">
             <label for="makerThemeSelect">Theme</label>
             <select id="makerThemeSelect">
+              <option value="winter">Snowy Town</option>
+              <option value="santasworkshop">Santa's Workshop</option>
               <option value="classic">Classic</option>
               <option value="classicrevamped" style="display: none">Classic Revamped</option>
               <option value="sunny">Sunny</option>

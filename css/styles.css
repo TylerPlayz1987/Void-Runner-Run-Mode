@@ -101,6 +101,83 @@
         gap: 10px;
       }
 
+      .powerup-box-slot {
+        position: absolute;
+        top: 62px;
+        left: 15px;
+        z-index: 100;
+        display: none;
+        align-items: center;
+        gap: 6px;
+        font: bold 12px "Courier New", monospace;
+        pointer-events: none;
+      }
+
+      .powerup-box-visual {
+        position: relative;
+        display: grid;
+        width: 48px;
+        height: 48px;
+        place-items: center;
+        border: 2px solid #d5a052;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.3);
+        box-shadow: inset 0 0 0 1px rgba(255, 221, 155, 0.18), 0 2px 6px #000;
+        box-sizing: border-box;
+      }
+
+      .powerup-box-icon {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        width: 25px;
+        height: 29px;
+        margin-top: 5px;
+        place-items: center;
+        filter: drop-shadow(0 0 4px #38dfff);
+      }
+
+      .powerup-box-icon svg {
+        display: none;
+        width: 100%;
+        height: 100%;
+      }
+
+      .powerup-box-icon svg.active {
+        display: block;
+      }
+
+      .powerup-box-slot kbd {
+        min-width: 18px;
+        padding: 2px 4px;
+        border: 1px solid #e8bd72;
+        border-radius: 2px;
+        color: #fff;
+        background: rgba(0, 0, 0, 0.8);
+        text-align: center;
+      }
+
+      .active-powerup-status {
+        position: absolute;
+        top: 118px;
+        left: 15px;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        pointer-events: none;
+      }
+
+      .active-powerup-indicator {
+        padding: 4px 7px;
+        border: 1px solid #8cecff;
+        border-radius: 3px;
+        background: rgba(3, 20, 32, 0.9);
+        color: #e7fbff;
+        font: bold 11px "Courier New", monospace;
+        text-shadow: 0 0 5px #38dfff;
+      }
+
       /* Speed Running Mode: Stopwatch timer for speed run (displays MM:SS.mmm format) */
       #speedRunTimer {
         background: rgba(0, 0, 0, 0.9);
@@ -354,13 +431,12 @@
 
       #tutorialHint {
         position: absolute;
-        left: 50%;
-        bottom: 48px;
-        transform: translateX(-50%);
+        top: 8px;
+        left: 25.5%;
         pointer-events: none;
         z-index: 180;
-        width: min(720px, 90%);
-        max-width: 90%;
+        width: 51%;
+        max-width: 410px;
         box-sizing: border-box;
         padding: 8px 12px;
         border: 1px solid #9ef;
@@ -552,6 +628,11 @@
         display: flex;
         flex-direction: column;
         gap: 10px;
+      }
+
+      #confirmFullRestartBtn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
       }
 
       #timeTravelAnimation p {
@@ -916,6 +997,11 @@
         .overlay::before {
           animation: none;
         }
+
+        #adminPanel,
+        #adminPanel > .admin-panel-box {
+          transition: none;
+        }
       }
 
       #tourExplain {
@@ -988,6 +1074,129 @@
         flex-direction: column;
         gap: 10px;
         text-align: center;
+      }
+
+      .admin-panel-box {
+        width: 460px;
+        max-width: 94%;
+        max-height: 90vh;
+        overflow-y: auto;
+        box-sizing: border-box;
+        background: #101419;
+        border: 2px solid #f44;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        text-align: center;
+      }
+
+      #adminPanel {
+        justify-content: flex-end;
+        align-items: flex-end;
+        background: rgba(0, 0, 0, 0.16);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition:
+          opacity 0.24s ease,
+          visibility 0s linear 0.3s;
+      }
+
+      #adminPanel::before,
+      #adminPanel::after {
+        display: none;
+      }
+
+      #adminPanel.is-open {
+        opacity: 1;
+        visibility: visible;
+        transition-delay: 0s;
+      }
+
+      #adminPanel > .admin-panel-box {
+        width: min(390px, 90%);
+        max-width: 100%;
+        height: 100%;
+        max-height: 100%;
+        overflow-y: auto;
+        box-sizing: border-box;
+        border-right: 0;
+        border-radius: 8px 0 0 8px;
+        padding: 14px;
+        text-align: left;
+        pointer-events: auto;
+        transform: translateX(-100%);
+        transition: transform 0.3s ease;
+        zoom: 1;
+      }
+
+      #adminPanel.is-open > .admin-panel-box {
+        transform: translateX(0);
+      }
+
+      .admin-panel-box h1 {
+        margin: 0;
+        color: #f66;
+        font-size: 24px;
+      }
+
+      .admin-panel-warning,
+      .admin-panel-hint {
+        margin: 0;
+        color: #ddd;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .admin-panel-warning {
+        color: #ffb56b;
+      }
+
+      .admin-panel-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .admin-panel-field {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        color: #ddd;
+        font-size: 12px;
+        text-align: left;
+      }
+
+      .admin-panel-field select,
+      .admin-panel-field input {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: 8px;
+        border: 1px solid #f66;
+        border-radius: 4px;
+        background: #222;
+        color: #fff;
+        font: inherit;
+      }
+
+      .admin-panel-warp {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: 1fr 100px;
+        align-items: end;
+      }
+
+      .admin-panel-warp label {
+        grid-column: 1 / -1;
+      }
+
+      .admin-panel-message {
+        min-height: 16px;
+        color: #ffd66b;
+        font-size: 12px;
       }
 
       #codeEntryInput {
