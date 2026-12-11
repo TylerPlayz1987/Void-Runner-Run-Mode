@@ -2,12 +2,19 @@
 Infinite Platform Game
 
 ## Overview
-Void Runner is a browser-based 2D platformer built around a single-page `index.html` game shell. Version 0.8 expands customization, secret unlocks, and progression polish on top of the core endless-runner loop.
+Void Runner is a browser-based 2D platformer built around a single-page `index.html` game shell. Version 0.9.1 adds a Snowy Town menu and gameplay theme, new music, and a refreshed hands-on tutorial.
 
 Highlights:
 - procedural level generation
 - multiple themes and theme-specific music
+- Snowy Town gameplay theme with falling snow, a parallax town, snowy sidewalk, Christmas-lit platforms, moving traffic, snowman walls, icicle spikes, rolling snowballs, and snow whirlwinds
+- Harmless ghost obstacles have a 30% chance to award a random power-up: Shield, five-second Slow Time, or a Run Mode Extra Life
+- Run Mode no longer spawns standalone Shield pickups; Shields remain available as ghost-obstacle rewards
+- Extra power-ups use a one-slot reserve box and can be dropped with `F`
+- Each gravity-well entry has a 2% chance in Run Mode and Speed Running to send the player 5-10 levels forward through a layered vortex transition; the tutorial demonstrates this effect
+- Snowy Town-themed menus with snowfall, festive lights, seasonal decorations, and menu music
 - code-entry unlock system for secret themes and other things for the future
+- Strawberry and Blueberry secret themes, both unlocked with the `picnic` code, with their own background music.
 - player momentum, coyote time, jump buffering, and quick restart
 - hazards, checkpoints, achievements, and high-score tracking
 - updated Run Mode achievements including Speed Demon and jump milestones
@@ -16,6 +23,16 @@ Highlights:
 - speedrun mode updates with improved flow and UI
 - clickable version selector for legacy builds
 - 8-bit filter mode on the classic theme
+- fullscreen toggle in the menu and the `L` keyboard shortcut
+
+## What Changed In v0.9.1
+- Added Snowy Town as the default gameplay theme, with falling snow, a scrolling snow-covered town, sidewalk, and moving cars. Platforms use a darker color for contrast. Classic remains available in the theme menu.
+- Added a winter look to the menus, including snowfall, lights, a decorated tree, presents, a wooden shelf, and a purple carpet.
+- Added *Frozen-Wonder* as main-menu music, plus a lit Hanukkiah and a wooden dreidel.
+- Reworked the tutorial into short practice stages that cover existing topics and require players to try each featured mechanic, including a safe full-restart preview that cannot reset progress.
+- Ghost obstacles now have a 30% chance to award a Shield, Slow Time, or a Run Mode Extra Life. The tutorial explains each power-up, demonstrates storing, dropping, and recovering rewards with `F`, and includes a practice Extra Life revive.
+- Removed standalone Shield pickups from Run Mode; Shields now come from ghost-obstacle rewards.
+- Added a fullscreen switch and the `L` shortcut, and improved fullscreen menu sizing and screen fit.
 
 ## What Changed In v0.8
 - Added code entry flow from the main menu for secret unlocks.
@@ -40,6 +57,9 @@ Highlights:
 - Pause/Menu: `P/Escape` (disabled in Speed Running Mode)
 - Quick Restart from checkpoint: `R`
 - Full Restart to level 1: `Shift+R` (opens confirmation popup)
+- Fullscreen: `L` or the bottom-left toggle
+- Drop the stored power-up from the reserve box: `F` (walk into the dropped item to collect it again)
+- Snowy Town car crashes can occur at random when no crash is active and the cooldown is clear. Wrecks smoke increasingly for 2 minutes, then burst into flames and fade away over 30 seconds.
 - Version selector: click the version number in supported builds
 - Pause overlay buttons for resume/settings/restart/cheats/main menu
 
@@ -57,9 +77,9 @@ Standard infinite platformer progression:
 
 ### Tutorial Level
 Guided introduction to game mechanics:
-- Extended single level that teaches mechanics progressively
-- Hint system that walks through movement, jumping, platforms, hazards, restarts, and progression unlock timing
-- Post-completion tour that shows settings and customization pages
+- Short, focused stages covering the current tutorial topics
+- Practice actions are required before continuing from interactive stages
+- Post-completion settings tour with a manual Continue button
 - Linear progression with no checkpoints
 - Replayable any time from the mode menu
 
@@ -72,8 +92,11 @@ Competitive time-attack mode to reach level 100 as fast as possible:
 - Best time tracking uses `core_speedrun_best_time_v1`
 
 ## UI and Menus
-- Main menu includes the version subtitle, changelog button, version picker entry point, and code entry button for unlocks.
-- Pause menu includes a direct main menu button, achievements, cheats, settings, audio, theme, and mobile support pages.
+- Main menu includes the Snowy Town scene, version subtitle, changelog button, version picker entry point, and code entry button for unlocks.
+- Entering the admin code from the main menu's Codes dialog reveals the Admin Test Panel. Open it with `\` for a right-side drawer that keeps gameplay running, or use an Admin button. It includes object spawning/deletion, flight, invincibility, level warp, current-level restart, power-up clearing, and Snowy Town crash testing; its browser-side code gate is for casual testing only, not security.
+- The main menu plays *Frozen-Wonder*; music volume and mute controls apply as usual.
+- Santa's Workshop is a selectable Christmas theme with seven festive areas, busy elf workstations, a Santa hat, high-contrast platforms, and a door that leads to a different random area each level.
+- Pause menu includes a direct main menu button, achievements, cheats, settings, audio, theme, mobile support, and (after unlock) the Admin Test Panel.
 - Theme and audio menus are shared across the main build and the legacy builds.
 - The changelog panel lives in the main menu and lists the current release notes.
 
@@ -99,6 +122,7 @@ Competitive time-attack mode to reach level 100 as fast as possible:
 - `sfx(f, type, duration, volume, slide)`: Web Audio oscillator-based sound effects.
 - `play` mapping for sound effect events.
 - `bgMusic` `<audio>` element controlled by settings and theme selection.
+- `menuMusic` plays `theme_bg/Frozen-Wonder.ogg` on the main menu.
 
 ### Rendering
 - `drawScene()`: draws the environment, hazards, platforms, player, effects, and goal.
@@ -106,7 +130,7 @@ Competitive time-attack mode to reach level 100 as fast as possible:
 - `draw()`: top-level render wrapper; when `isRetro8bit` is true on the classic theme, draws to a low-res offscreen canvas.
 
 ## Notes
-- Current version is 0.9.0.
+- Current version is 0.9.1.
 - Legacy builds are interchangeable through the version picker.
 - High score is saved as `core_best_v20` in localStorage.
 - Speed run best time uses `core_speedrun_best_time_v1`.

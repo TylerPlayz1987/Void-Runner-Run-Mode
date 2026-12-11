@@ -33,6 +33,9 @@
           lastCheckpoint = 1,
           deathCount = 0,
           cheatsUsed = false,
+          adminFlyEnabled = false,
+          adminDeleteMode = false,
+          adminPanelReturnToPause = false,
           tutorialMode = false,
           showingPostTutorialSettings = false,
           loopStarted = false,
@@ -92,13 +95,21 @@
           customLevelDraft = null,
           makerPanelDragState = null,
           classicRevampedFacing = 1;
-        let postTutorialTourTimers = [];
+        let postTutorialTourSteps = [];
+        let postTutorialTourIndex = 0;
         const canvas = document.getElementById("canvas"),
           mainCtx = canvas.getContext("2d"),
           container = document.getElementById("container"),
           cpNotif = document.getElementById("cp-notif"),
+          powerupBoxSlot = document.getElementById("powerupBoxSlot"),
+          powerupBoxIcon = document.getElementById("powerupBoxIcon"),
+          powerupBoxIcons = powerupBoxIcon.querySelectorAll("[data-powerup-icon]"),
+          slowTimeIndicator = document.getElementById("slowTimeIndicator"),
+          extraLifeIndicator = document.getElementById("extraLifeIndicator"),
           tutorialHintEl = document.getElementById("tutorialHint"),
           tourExplainEl = document.getElementById("tourExplain");
+        const tourExplainTextEl = document.getElementById("tourExplainText");
+        const tourContinueBtn = document.getElementById("tourContinueBtn");
         const versionPickerBtn = document.getElementById("versionPickerBtn");
         const versionPickerMenu = document.getElementById("versionPickerMenu");
         const versionPickerTitle = document.getElementById("versionPickerTitle");
@@ -115,6 +126,8 @@
         // Module-level color/palette lookups for simple background mode.
         // Defined once here to avoid per-frame allocations in the hot render path.
         const SIMPLE_THEME_PLAYER_COLORS = {
+          winter: "#ffffff",
+          santasworkshop: "#fff8e9",
           sunny: "#ffd452",
           moony: "#d8ddff",
           toybox: "#ff6a6a",
@@ -134,9 +147,13 @@
           stardust: "#a8ccff",
           catmodel: "#ddb5ff",
           zelda: "#a8dc7b",
+          strawberry: "#ef4765",
+          blueberry: "#91c5ff",
         };
 
         const SIMPLE_BG_PALETTES = {
+          winter: ["#091f31", "#b7d4de"],
+          santasworkshop: ["#6a302c", "#29151a"],
           sunny: ["#8bd2ff", "#e8f8ff"],
           moony: ["#0f1630", "#26325c"],
           toybox: ["#ffe56a", "#ffd061"],
@@ -156,6 +173,8 @@
           stardust: ["#050713", "#1a2250"],
           catmodel: ["#0c402f", "#0a2018"],
           zelda: ["#1a2012", "#30471e"],
+          strawberry: ["#622339", "#27101d"],
+          blueberry: ["#1d3768", "#08172e"],
         };
 
         let bestLevel = localStorage.getItem("core_best_v20") || 1;
@@ -164,8 +183,8 @@
         document.getElementById("best").textContent = bestLevel;
 
         const fallbackVersionData = {
-          currentVersion: "v0.9.0",
-          versions: [{ label: "v0.9.0 (Current)", path: "./", current: true }],
+          currentVersion: "v0.9.1",
+          versions: [{ label: "v0.9.1 (Current)", path: "./", current: true }],
         };
         const versionData = window.VR_VERSION_DATA || fallbackVersionData;
         const currentGameVersion =
@@ -599,9 +618,46 @@
         let shieldItem = null,
           customLevelShieldItems = [],
           wells = [],
-          currentTheme = "classic",
+          powerupBoxItem = null,
+          droppedPowerupItems = [],
+          slowTimeTimer = 0,
+          hasExtraLife = false;
+        const playerWellsInRange = new Set();
+        const playerWellsAtTeleportCore = new Set();
+        let currentTheme = "winter",
           infiniteInvincibility = false;
+        const winterCrashIgnitionFrames = 60 * 120;
+        const winterCrashBurnFrames = 60 * 30;
+        let winterCrashWorldX = null,
+          winterCrashAge = 0,
+          winterCrashCooldown = 0,
+          winterCrashCheckTimer = 180;
+        const menuMusic = document.getElementById("menuMusic");
         const { themes, getLavaFx, getWellFx } = window.VR_THEME_DATA;
+
+        function syncMenuMusicVolume() {
+          if (menuMusic) {
+            menuMusic.volume = musicMuted ? 0 : musicVol * masterVol;
+          }
+        }
+
+        function playMenuMusic() {
+          if (!menuMusic) return;
+          syncMenuMusicVolume();
+          const playAttempt = menuMusic.play();
+          if (playAttempt) {
+            playAttempt.catch((error) => {
+              if (!["NotAllowedError", "AbortError"].includes(error.name)) {
+                console.error("Unable to play Frozen-Wonder menu music.", error);
+              }
+            });
+          }
+        }
+
+        function stopMenuMusic() {
+          if (menuMusic) menuMusic.pause();
+        }
+
         const themeBackgroundImages = {};
         const themeGoalImages = {};
         const themePlayerImages = {};
@@ -1036,6 +1092,57 @@
           ctx.restore();
           ctx.restore();
         }
+        function drawPowerupPickupIcon(type, x, y, w, h) {
+          if (type === "shield") {
+            if (currentTheme === "classicrevamped") {
+              drawClassicRevampedShieldPowerup(x, y, w, h);
+            } else {
+              ctx.strokeStyle = "#0cf";
+              ctx.lineWidth = 3;
+              ctx.strokeRect(x, y, w, h);
+              ctx.fillStyle = "rgba(0,200,255,0.5)";
+              ctx.fillRect(x + w * 0.25, y + h * 0.25, w * 0.5, h * 0.5);
+            }
+            return;
+          }
+
+          if (type === "slowTime") {
+            const radius = Math.min(w, h) * 0.46;
+            const centerX = x + w / 2;
+            const centerY = y + h / 2;
+            ctx.fillStyle = "#51439c";
+            ctx.strokeStyle = "#e2dcff";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = "#ffc96b";
+            ctx.lineWidth = 2;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(centerX, centerY - radius * 0.55);
+            ctx.lineTo(centerX, centerY);
+            ctx.lineTo(centerX + radius * 0.45, centerY + radius * 0.25);
+            ctx.stroke();
+            return;
+          }
+
+          if (type === "extraLife") {
+            const centerX = x + w / 2;
+            ctx.beginPath();
+            ctx.moveTo(centerX, y + h * 0.92);
+            ctx.bezierCurveTo(centerX - w * 0.15, y + h * 0.72, x, y + h * 0.48, x + w * 0.1, y + h * 0.25);
+            ctx.bezierCurveTo(x + w * 0.25, y - h * 0.02, centerX - w * 0.04, y + h * 0.02, centerX, y + h * 0.22);
+            ctx.bezierCurveTo(centerX + w * 0.04, y + h * 0.02, x + w * 0.75, y - h * 0.02, x + w * 0.9, y + h * 0.25);
+            ctx.bezierCurveTo(x + w, y + h * 0.48, centerX + w * 0.15, y + h * 0.72, centerX, y + h * 0.92);
+            ctx.fillStyle = "#ed4b62";
+            ctx.fill();
+            ctx.strokeStyle = "#ffe0e4";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+        }
         function drawClassicRevampedLavaWall(x, y, w, h) {
           const depth = Math.max(8, Math.min(22, Math.round(w * 0.35)));
           const topRim = Math.max(4, Math.round(h * 0.06));
@@ -1172,6 +1279,50 @@
             ctx.fillStyle = fallbackColor;
             ctx.fillRect(x, y, w, h);
           }
+        }
+        function drawWinterPlatformLights(p, camX) {
+          const x = p.x - camX;
+          const startX = x + 5;
+          const endX = x + p.w - 5;
+          const span = endX - startX;
+          const count = Math.max(2, Math.floor(p.w / 20));
+          const colors = ["#ff5268", "#ffd45b", "#5df0a2", "#68bdff"];
+          const wireY = p.y + 2;
+
+          ctx.save();
+          ctx.strokeStyle = "rgba(235,246,250,0.9)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(startX, wireY);
+          ctx.quadraticCurveTo(x + p.w / 2, wireY + 5, endX, wireY);
+          ctx.stroke();
+
+          for (let i = 0; i < count; i++) {
+            const progress = i / (count - 1);
+            const bulbX = startX + span * progress;
+            const bulbY = wireY + 5 * (1 - (2 * progress - 1) ** 2) + 2.5;
+            const colorIndex =
+              ((i + Math.floor(p.x / 20)) % colors.length + colors.length) % colors.length;
+            const color = colors[colorIndex];
+            const pulse = 0.82 + Math.sin(frameCount * 0.09 + i * 1.7 + p.x * 0.02) * 0.18;
+
+            ctx.globalAlpha = pulse * 0.28;
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(bulbX, bulbY, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.globalAlpha = pulse;
+            ctx.beginPath();
+            ctx.arc(bulbX, bulbY, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#fff8dc";
+            ctx.globalAlpha = pulse * 0.9;
+            ctx.beginPath();
+            ctx.arc(bulbX - 0.7, bulbY - 0.7, 0.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
         }
         function drawNeonRailyardPlatform(p, camX, touched) {
           const x = p.x - camX;
@@ -1339,88 +1490,195 @@
         const PLATFORM_W = 120,
           SPIKE_W = 15,
           SPIKE_H = 12,
+          GRAVITY_WELL_TELEPORT_CHANCE = 0.02,
+          GRAVITY_WELL_TELEPORT_CORE_RADIUS = 18,
+          GRAVITY_WELL_TELEPORT_PRELUDE_MOVE_MS = 850,
+          GRAVITY_WELL_TELEPORT_PRELUDE_GROW_MS = 650,
+          GRAVITY_WELL_TELEPORT_MIN_LEVELS = 5,
+          GRAVITY_WELL_TELEPORT_MAX_LEVELS = 10,
+          GRAVITY_WELL_TELEPORT_LAYER_DURATION_MS = 850,
+          GRAVITY_WELL_TELEPORT_HOLD_MS = 2400,
+          GRAVITY_WELL_TELEPORT_REVEAL_LAYER_DURATION_MS = 600,
+          GRAVITY_WELL_TELEPORT_LAYERS = [
+            "background",
+            "platforms",
+            "obstacles",
+            "player",
+          ],
           SPEED_ZONE_START_LEVEL = 40,
           SPEED_ZONE_CHANCE = 0.33,
           FAKE_HAZARD_START_LEVEL = 70,
-          FAKE_HAZARD_CHANCE = 0.12;
-        const tutorialGuide = [
+          FAKE_HAZARD_CHANCE = 0.12,
+          GHOST_POWERUP_CHANCE = 0.3,
+          SLOW_TIME_DURATION_FRAMES = 5 * 60;
+        const tutorialStages = [
           {
-            minX: 0,
-            text: "Start easy: move with A/D or Arrows and jump with W/Up/Space.",
+            title: "Move and jump",
+            instructions: "Use A/D or arrows to move and W, Up, or Space to jump. Press L or use the bottom-left switch for fullscreen.",
+            requiredActions: ["move", "jump"],
+            layout: "move-jump",
+            goalY: 220,
           },
           {
-            minX: 260,
-            text: "Hold Shift to run for longer jumps.",
+            title: "Run",
+            instructions: "Hold Shift while moving to run, then reach the exit.",
+            requiredActions: ["run"],
+            layout: "run",
           },
           {
-            minX: 540,
-            text: "Double jump: you get one extra jump in the air, then it resets on landing.",
+            title: "Double jump",
+            instructions: "Jump, then press jump again while you are still in the air.",
+            requiredActions: ["doubleJump"],
+            layout: "double-jump",
+            goalY: 210,
           },
           {
-            minX: 700,
-            text: "Press Q to dash: a quick burst of speed with cooldown.",
+            title: "Dash",
+            instructions: "Press Q to dash, then reach the exit.",
+            requiredActions: ["dash"],
+            layout: "dash",
           },
           {
-            minX: 860,
-            text: "Moving platform: keep your jump timing and ride it safely.",
+            title: "Moving platforms",
+            instructions: "Jump onto the moving platform and ride it to the other side.",
+            requiredActions: ["movingPlatform"],
+            layout: "moving-platform",
+            goalY: 260,
           },
           {
-            minX: 1120,
-            text: "Blue phase platform blinks in and out. Wait for solid timing.",
+            title: "Phase platforms",
+            instructions: "Wait for the blue platform to appear, land on it, then reach the exit.",
+            requiredActions: ["phasePlatform"],
+            layout: "phase-platform",
+            goalY: 265,
           },
           {
-            minX: 1360,
-            text: "Speed zones: teal boosts you, amber slows you down.",
+            title: "Speed zones",
+            instructions: "Cross both zones: teal boosts your speed and amber slows you down.",
+            requiredActions: ["boostZone", "slowZone"],
+            layout: "speed-zones",
           },
           {
-            minX: 1700,
-            text: "Hazards start here: spikes hurt on contact, so clear them cleanly.",
+            title: "Clear the spikes",
+            instructions: "Jump over the spikes and get safely to the other side.",
+            requiredActions: ["jump", "spikeClear"],
+            layout: "spikes",
           },
           {
-            minX: 1960,
-            text: "Seekers slide side to side. Watch their rhythm before jumping.",
+            title: "Seekers",
+            instructions: "Avoid the moving seeker and reach the far side of its platform.",
+            requiredActions: ["seekerClear"],
+            layout: "seeker",
           },
           {
-            minX: 2260,
-            text: "Sinking platforms drop after touch, so keep moving.",
+            title: "Sinking platforms",
+            instructions: "Land on the sinking platform, then keep moving before it drops.",
+            requiredActions: ["sinkingPlatform", "sinkingEscape"],
+            layout: "sinking",
+            goalY: 260,
           },
           {
-            minX: 2480,
-            text: "Fake hazards can look dangerous but are harmless. Learn the difference.",
+            title: "Ghost rewards",
+            instructions: "Ghost obstacles are harmless and have a 30% chance to award a random power-up. This lesson guarantees a Shield, then Slow Time. The second reward is stored while your Shield is active; press F to drop it, then pick it back up.",
+            requiredActions: [
+              "fakeHazard",
+              "ghostShield",
+              "boxPowerup",
+              "releasePowerup",
+              "recoverPowerup",
+            ],
+            layout: "fake-hazard",
           },
           {
-            minX: 2660,
-            text: "Collect the shield for one extra save against danger.",
+            title: "Shield power-up",
+            instructions: "Collect the shield power-up; it protects you from one hit.",
+            requiredActions: ["shield"],
+            layout: "shield",
           },
           {
-            minX: 2920,
-            text: "Gravity wells pull you inward. Keep momentum and jump early to escape.",
+            title: "Slow Time",
+            instructions: "Collect the guaranteed Slow Time reward. For 5 seconds, moving platforms and hazards move at half speed; your movement stays normal.",
+            requiredActions: ["slowTime"],
+            layout: "slow-time",
           },
           {
-            minX: 3140,
-            text: "Lava walls rise and fall in cycles. Time your crossing.",
+            title: "Extra Life",
+            instructions: "Collect the practice Extra Life, then touch the spikes to try its one-time revive at this stage's start. In regular play, Extra Life is only available in Run Mode.",
+            requiredActions: ["extraLife", "extraLifeUsed"],
+            layout: "extra-life",
           },
           {
-            minX: 3920,
-            text: "Run Mode checkpoints save every 5 levels. Reach one to set your restart point.",
+            title: "Gravity wells",
+            instructions: "Enter the purple well's pull, avoid its deadly core, then use movement and jumps to escape.",
+            requiredActions: ["gravityWell", "wellEscape"],
+            layout: "gravity-well",
           },
           {
-            minX: 4120,
-            text: "Quick restart keys: press R for checkpoint restart, or Shift+R for full restart with confirmation.",
+            title: "Gravity well teleports",
+            instructions: "In Run Mode and Speed Running, entering a gravity well has a 2% chance to send you 5-10 levels forward. Enter this tutorial well to see a guaranteed example.",
+            requiredActions: ["wellTeleport"],
+            layout: "gravity-well-teleport",
           },
           {
-            minX: 4320,
-            text: "Obstacle unlocks: L10 spikes, L15 lava, L20 moving, L30 phase, L35 shield, L40 speed+seekers, L50 sinking, L55 wells, L70 fake hazards.",
+            title: "Lava walls",
+            instructions: "Lava rises and falls in cycles. Time a jump through the opening and get across.",
+            requiredActions: ["jump", "lavaClear"],
+            layout: "lava",
           },
           {
-            minX: 4540,
-            text: "Achievements are tracked in Run Mode; check them from the pause menu.",
+            title: "Checkpoints and restarts",
+            instructions: "Press R to restart this practice lesson. Then press Shift+R to preview the full-restart warning. The confirm button is disabled here, so no progress will be reset; choose No, Go Back or press Escape.",
+            requiredActions: ["checkpointRestart", "fullRestartPreview"],
+            layout: "restarts",
           },
           {
-            minX: 4760,
-            text: "Final stretch. Reach the goal, then review settings and notes after completion.",
+            title: "Hazard unlocks",
+            instructions: "Run Mode unlocks: L10 spikes, L15 lava, L20 moving platforms, L30 phase, L40 speed zones and seekers, L50 sinking, L55 wells, L70 ghosts and power-ups.",
+            requiredActions: [],
+            layout: "info",
+          },
+          {
+            title: "Achievements",
+            instructions: "Run Mode achievements are tracked here. Press P, open Achievements, then Back and Resume.",
+            requiredActions: ["achievements"],
+            layout: "achievements",
           },
         ];
+        const tutorialActionLabels = {
+          move: "move",
+          jump: "jump",
+          run: "run while holding Shift",
+          doubleJump: "double jump",
+          dash: "dash with Q",
+          movingPlatform: "ride the moving platform",
+          phasePlatform: "land on the phase platform",
+          boostZone: "cross the teal boost zone",
+          slowZone: "cross the amber slow zone",
+          spikeClear: "get past the spikes",
+          seekerClear: "get past the seeker",
+          sinkingPlatform: "land on the sinking platform",
+          sinkingEscape: "move off the sinking platform",
+          fakeHazard: "walk through the fake hazard",
+          ghostShield: "activate the first ghost's Shield",
+          boxPowerup: "store a reward in the box",
+          releasePowerup: "drop the stored reward with F",
+          recoverPowerup: "pick up the dropped reward",
+          slowTime: "collect the Slow Time power-up",
+          shield: "collect the shield",
+          extraLife: "collect the practice Extra Life",
+          extraLifeUsed: "touch the spikes to use the Extra Life",
+          checkpointRestart: "press R to restart this practice lesson",
+          fullRestartPreview: "press Shift+R to preview the full-restart warning",
+          gravityWell: "enter the gravity well",
+          wellEscape: "move out of the gravity well",
+          wellTeleport: "trigger the gravity well teleport",
+          lavaClear: "get past the lava wall",
+          achievements: "open the Achievements page",
+        };
+        let tutorialStageIndex = 0;
+        let tutorialWellTeleportComplete = false;
+        let gravityWellTeleportAnimation = null;
+        let tutorialActions = new Set();
         let tutorialHintText = "";
 
         function setLevelDisplay() {
@@ -1434,7 +1692,7 @@
         function createDefaultCustomLevel() {
           return {
             name: "Untitled Level",
-            theme: "classic",
+            theme: "winter",
             width: 2600,
             spawn: { x: 60, y: 300 },
             goal: { x: 2380, y: 260, w: 40, h: 40 },
@@ -1688,7 +1946,10 @@
           const level = normalizeCustomLevel(levelData);
           shieldItem = null;
           customLevelShieldItems = [];
+          droppedPowerupItems = [];
           wells = [];
+          playerWellsInRange.clear();
+          playerWellsAtTeleportCore.clear();
           hazards = [];
           lavaParticles = [];
           platforms = [];
@@ -1826,6 +2087,7 @@
             for (const p of level.powerups) {
               if (!p || p.type !== "shield") continue;
               customLevelShieldItems.push({
+                type: p.type,
                 x: p.x,
                 y: p.y,
                 w: p.w,
@@ -1850,16 +2112,265 @@
           }
         }
 
-        function updateTutorialHint() {
-          if (!tutorialMode) return;
-          let nextText = tutorialGuide[0].text;
-          for (let i = 0; i < tutorialGuide.length; i++) {
-            if (player.x >= tutorialGuide[i].minX) {
-              nextText = tutorialGuide[i].text;
+        function getTutorialMissingActions() {
+          const stage = tutorialStages[tutorialStageIndex];
+          return stage.requiredActions.filter((action) => !tutorialActions.has(action));
+        }
+
+        function markTutorialAction(action) {
+          if (
+            !tutorialMode ||
+            !tutorialStages[tutorialStageIndex].requiredActions.includes(action)
+          ) {
+            return;
+          }
+          if (tutorialActions.has(action)) return;
+          tutorialActions.add(action);
+          updateTutorialHint();
+        }
+
+        function isRunMode() {
+          return !tutorialMode && !speedRunMode && !customLevelActive && !makerMode;
+        }
+
+        function getPowerupDisplayName(type) {
+          if (type === "shield") return "Shield";
+          if (type === "slowTime") return "Slow Time";
+          if (type === "extraLife") return "Extra Life";
+          return "";
+        }
+
+        function updatePowerupBoxUi() {
+          const hasStoredPowerup = powerupBoxItem !== null;
+          powerupBoxSlot.style.display = hasStoredPowerup ? "flex" : "none";
+          powerupBoxSlot.setAttribute("aria-hidden", String(!hasStoredPowerup));
+          powerupBoxSlot.setAttribute(
+            "aria-label",
+            hasStoredPowerup
+              ? `${getPowerupDisplayName(powerupBoxItem)} stored. Press F to drop it.`
+              : "",
+          );
+          powerupBoxIcon.style.display = hasStoredPowerup ? "grid" : "none";
+          powerupBoxIcon.setAttribute(
+            "aria-label",
+            hasStoredPowerup ? getPowerupDisplayName(powerupBoxItem) : "",
+          );
+          for (const icon of powerupBoxIcons) {
+            icon.classList.toggle(
+              "active",
+              icon.dataset.powerupIcon === powerupBoxItem,
+            );
+          }
+        }
+
+        function updatePowerupStatusUi() {
+          const slowTimeText =
+            slowTimeTimer > 0
+              ? `Slow Time ${Math.ceil(slowTimeTimer / 60)}s`
+              : "";
+          if (slowTimeIndicator.textContent !== slowTimeText) {
+            slowTimeIndicator.textContent = slowTimeText;
+          }
+          const slowTimeDisplay = slowTimeText ? "block" : "none";
+          if (slowTimeIndicator.style.display !== slowTimeDisplay) {
+            slowTimeIndicator.style.display = slowTimeDisplay;
+          }
+          const extraLifeText = hasExtraLife ? "Extra Life x1" : "";
+          if (extraLifeIndicator.textContent !== extraLifeText) {
+            extraLifeIndicator.textContent = extraLifeText;
+          }
+          const extraLifeDisplay = hasExtraLife ? "block" : "none";
+          if (extraLifeIndicator.style.display !== extraLifeDisplay) {
+            extraLifeIndicator.style.display = extraLifeDisplay;
+          }
+        }
+
+        function clearPowerupInventory() {
+          gravityWellTeleportAnimation = null;
+          powerupBoxItem = null;
+          droppedPowerupItems = [];
+          player.hasShield = false;
+          slowTimeTimer = 0;
+          hasExtraLife = false;
+          updatePowerupBoxUi();
+          updatePowerupStatusUi();
+        }
+
+        function getActivePowerupItems() {
+          const levelItems = customLevelActive
+            ? customLevelShieldItems
+            : (shieldItem ? [shieldItem] : []);
+          return levelItems.concat(droppedPowerupItems);
+        }
+
+        function hasActivePowerup() {
+          return player.hasShield || slowTimeTimer > 0 || hasExtraLife;
+        }
+
+        function activatePowerup(type) {
+          if (hasActivePowerup()) return false;
+          if (type === "shield") {
+            player.hasShield = true;
+            markTutorialAction("shield");
+            showPowerupNotice("Shield acquired. It protects you from one hit.");
+          } else if (type === "slowTime") {
+            slowTimeTimer = SLOW_TIME_DURATION_FRAMES;
+            markTutorialAction("slowTime");
+            showPowerupNotice("Slow Time active: movers and hazards are at half speed for 5 seconds.");
+          } else if (
+            type === "extraLife" &&
+            (isRunMode() ||
+              adminPanelUnlocked ||
+              (tutorialMode &&
+                tutorialStages[tutorialStageIndex].layout === "extra-life"))
+          ) {
+            hasExtraLife = true;
+            if (tutorialMode) {
+              markTutorialAction("extraLife");
+              showPowerupNotice(
+                "Practice Extra Life acquired. Touch the spikes to try the revive.",
+              );
             } else {
-              break;
+              showPowerupNotice(
+                "Extra Life acquired. Your next death restarts this level once.",
+              );
+            }
+          } else {
+            return false;
+          }
+          updatePowerupStatusUi();
+          return true;
+        }
+
+        function showPowerupNotice(message) {
+          cpNotif.textContent = message;
+          cpNotif.style.opacity = "1";
+          setTimeout(() => {
+            if (cpNotif.textContent !== message) return;
+            cpNotif.style.opacity = "0";
+            setTimeout(() => {
+              if (cpNotif.textContent === message) {
+                cpNotif.textContent = "Checkpoint Reached";
+              }
+            }, 500);
+          }, 1800);
+        }
+
+        function spawnDroppedPowerup(type) {
+          droppedPowerupItems.push({
+            type,
+            x: player.x + player.w + 10,
+            y: 0,
+            w: 20,
+            h: 20,
+            vy: 0,
+            landedOn: null,
+            platformOffsetX: 0,
+            collected: false,
+            isDropped: true,
+          });
+        }
+
+        function storePowerup(type, replaceExisting = false) {
+          if (powerupBoxItem !== null && !replaceExisting) return false;
+          const replacedPowerup = powerupBoxItem;
+          powerupBoxItem = type;
+          updatePowerupBoxUi();
+          markTutorialAction("boxPowerup");
+          if (replacedPowerup !== null) spawnDroppedPowerup(replacedPowerup);
+          return true;
+        }
+
+        function releaseStoredPowerup() {
+          if (powerupBoxItem === null) return;
+          const releasedPowerup = powerupBoxItem;
+          powerupBoxItem = null;
+          updatePowerupBoxUi();
+          spawnDroppedPowerup(releasedPowerup);
+          markTutorialAction("releasePowerup");
+          showPowerupNotice(
+            `${getPowerupDisplayName(releasedPowerup)} dropped. Pick it up to store or use it.`,
+          );
+          play.wn();
+        }
+
+        function updateDroppedPowerups() {
+          for (const item of droppedPowerupItems) {
+            if (item.landedOn && platforms.includes(item.landedOn)) {
+              item.x = item.landedOn.x + item.platformOffsetX;
+              item.y = item.landedOn.y - item.h;
+              if (
+                item.x + item.w > item.landedOn.x &&
+                item.x < item.landedOn.x + item.landedOn.w
+              ) {
+                continue;
+              }
+            }
+            item.landedOn = null;
+            const previousBottom = item.y + item.h;
+            item.vy = Math.min(12, item.vy + 0.45);
+            item.y += item.vy;
+            const landingPlatform = platforms.find(
+              (platform) =>
+                platform.isSolidNow !== false &&
+                item.x + item.w > platform.x &&
+                item.x < platform.x + platform.w &&
+                previousBottom <= platform.y &&
+                item.y + item.h >= platform.y,
+            );
+            if (landingPlatform) {
+              item.y = landingPlatform.y - item.h;
+              item.vy = 0;
+              item.landedOn = landingPlatform;
+              item.platformOffsetX = item.x - landingPlatform.x;
+            } else if (item.y + item.h >= 400) {
+              item.y = 400 - item.h;
+              item.vy = 0;
             }
           }
+        }
+
+        function awardGhostObstaclePowerup(platform) {
+          if (platform.fakeRewarded) return;
+          platform.fakeRewarded = true;
+          const guaranteedTutorialReward =
+            tutorialMode &&
+            tutorialStages[tutorialStageIndex].layout === "fake-hazard";
+          if (!guaranteedTutorialReward && Math.random() >= GHOST_POWERUP_CHANCE) {
+            return;
+          }
+
+          const rewardTypes = isRunMode()
+            ? ["shield", "slowTime", "extraLife"]
+            : ["shield", "slowTime"];
+          const powerupType = guaranteedTutorialReward
+            ? platform.fakeRewardType
+            : rewardTypes[Math.floor(Math.random() * rewardTypes.length)];
+          if (!powerupType) return;
+
+          if (!hasActivePowerup()) {
+            activatePowerup(powerupType);
+            if (powerupType === "shield") markTutorialAction("ghostShield");
+          } else if (storePowerup(powerupType, true)) {
+            showPowerupNotice(
+              `${getPowerupDisplayName(powerupType)} stored in the box. Press F to drop it.`,
+            );
+          }
+          play.wn();
+        }
+
+        function updateTutorialHint() {
+          if (!tutorialMode) return;
+          const stage = tutorialStages[tutorialStageIndex];
+          const missingActions = getTutorialMissingActions();
+          const progressText = missingActions.length
+            ? `Try: ${missingActions.map((action) => tutorialActionLabels[action]).join(", ")}.`
+            : stage.requiredActions.length
+              ? "Practice complete. Reach the exit to continue."
+              : "Read this tip, then reach the exit.";
+          const nextText =
+            `CHALLENGE ${tutorialStageIndex + 1}/${tutorialStages.length} - ${stage.title}. ` +
+            `${stage.instructions} ${progressText}`;
           if (nextText !== tutorialHintText) {
             tutorialHintText = nextText;
             tutorialHintEl.textContent = nextText;
@@ -1902,6 +2413,7 @@
               fakeX: 0,
               fakeW: 0,
               fakeH: 0,
+              fakeRewardType: null,
             },
             extra,
           );
@@ -1959,6 +2471,28 @@
         }
         function drawSpike(sx, sy, w, h, shape, camX, isSeeker = false) {
           const drawX = sx - camX;
+          if (currentTheme === "santasworkshop") {
+            if (isSeeker) {
+              drawWorkshopToySeeker(
+                drawX,
+                sy - h,
+                w,
+                h,
+                frameCount * 0.8,
+              );
+            } else {
+              drawSantaWorkshopCandySpike(drawX, sy, w, h, shape);
+            }
+            return;
+          }
+          if (currentTheme === "winter") {
+            if (isSeeker) {
+              drawSnowyTownSnowball(drawX, sy - h, w, h, frameCount * 0.1);
+            } else {
+              drawSnowyTownIcicle(drawX, sy, w, h, shape);
+            }
+            return;
+          }
           if (currentTheme === "catmodel") {
             const solSpikeImage = getThemeSpikeImage("catmodel");
             if (solSpikeImage && solSpikeImage.complete && solSpikeImage.naturalWidth > 0) {
@@ -2102,7 +2636,10 @@
         function generateLevel() {
           shieldItem = null;
           customLevelShieldItems = [];
+          droppedPowerupItems = [];
           wells = [];
+          playerWellsInRange.clear();
+          playerWellsAtTeleportCore.clear();
           platforms = [{ x: 0, y: 350, w: 300, h: 50, isPhase: false }];
           hazards = [];
           let lx = 300,
@@ -2265,6 +2802,7 @@
             }
 
             if (
+              !isRunMode() &&
               currentLevel >= 35 &&
               !shieldItem &&
               !isG &&
@@ -2272,6 +2810,7 @@
               Math.random() < 0.2
             )
               shieldItem = {
+                type: "shield",
                 x: lastP.x + lastP.w / 2 - 10,
                 y: lastP.y - 30,
                 w: 20,
@@ -2287,144 +2826,225 @@
 
         function generateTutorialLevel() {
           customLevelShieldItems = [];
-          shieldItem = {
-            x: 2725,
-            y: 160,
-            w: 20,
-            h: 20,
-            collected: false,
-          };
-          wells = [
-            { x: 3040, y: 238, r: 95, core: 10 },
-            { x: 4300, y: 225, r: 105, core: 10 },
-          ];
-          hazards = [
-            {
-              type: "lava",
-              x: 3240,
-              w: 28,
-              y: 400,
-              h: 0,
-              maxH: 100,
-              speed: 1,
-              rising: true,
-              hold: 0,
-              holdMax: 100,
-              warned: false,
-            },
-            {
-              type: "lava",
-              x: 4400,
-              w: 28,
-              y: 400,
-              h: 0,
-              maxH: 110,
-              speed: 1.15,
-              rising: true,
-              hold: 0,
-              holdMax: 90,
-              warned: false,
-            },
-          ];
+          shieldItem = null;
+          wells = [];
+          playerWellsInRange.clear();
+          playerWellsAtTeleportCore.clear();
+          hazards = [];
 
-          platforms = [
-            makeTutorialPlatform(0, 350, 520, { h: 50 }),
-            makeTutorialPlatform(610, 300, 140),
-            makeTutorialPlatform(840, 260, 130, {
-              moveRange: 70,
-              moveSpeed: 1.35,
-            }),
-            makeTutorialPlatform(1050, 240, 130, {
-              isPhase: true,
-            }),
-            makeTutorialPlatform(1270, 250, 150, {
-              hasSpeedZone: true,
-              speedZoneType: "boost",
-              speedZoneX: 35,
-              speedZoneW: 80,
-              speedZoneDuration: 420,
-              speedZoneMul: 1.6,
-            }),
-            makeTutorialPlatform(1500, 250, 145, {
-              hasSpeedZone: true,
-              speedZoneType: "slow",
-              speedZoneX: 34,
-              speedZoneW: 72,
-              speedZoneDuration: 360,
-              speedZoneMul: 0.6,
-            }),
-            makeTutorialPlatform(1730, 250, 160, {
-              hasSpike: true,
-              spikeX: 62,
-              spikeW: 26,
-              spikeH: 13,
-              spikeShape: "wide",
-            }),
-            makeTutorialPlatform(1980, 232, 150, {
-              hasSeeker: true,
-              seekerW: 18,
-              seekerH: 14,
-              seekerShape: "split",
-            }),
-            makeTutorialPlatform(2230, 250, 145, {
-              isSinking: true,
-            }),
-            makeTutorialPlatform(2460, 230, 150, {
-              hasFakeHazard: true,
-              fakeType: "ghostSpike",
-              fakeX: 72,
-              fakeW: 22,
-              fakeH: 16,
-            }),
-            makeTutorialPlatform(2680, 225, 150),
-            makeTutorialPlatform(2900, 210, 160),
-            makeTutorialPlatform(3160, 230, 155),
-            makeTutorialPlatform(3400, 210, 150, {
-              hasSpike: true,
-              spikeX: 52,
-              spikeW: 24,
-              spikeH: 15,
-              spikeShape: "split",
-            }),
-            makeTutorialPlatform(3620, 245, 170),
-            makeTutorialPlatform(3860, 230, 180),
-            makeTutorialPlatform(4120, 220, 155, {
-              isPhase: true,
-              hasSpeedZone: true,
-              speedZoneType: "boost",
-              speedZoneX: 40,
-              speedZoneW: 70,
-              speedZoneDuration: 380,
-              speedZoneMul: 1.55,
-            }),
-            makeTutorialPlatform(4360, 220, 150, {
-              hasSeeker: true,
-              seekerW: 16,
-              seekerH: 14,
-              seekerShape: "wide",
-              hasSpeedZone: true,
-              speedZoneType: "slow",
-              speedZoneX: 18,
-              speedZoneW: 48,
-              speedZoneDuration: 330,
-              speedZoneMul: 0.58,
-            }),
-            makeTutorialPlatform(4600, 190, 160, {
-              hasFakeHazard: true,
-              fakeType: "ghostBlock",
-              fakeX: 96,
-              fakeW: 24,
-              fakeH: 16,
-            }),
-            makeTutorialPlatform(4820, 225, 170, {
-              isSinking: true,
-            }),
-            makeTutorialPlatform(5060, 210, 180),
-            makeTutorialPlatform(5300, 220, 170),
-          ];
+          const stage = tutorialStages[tutorialStageIndex];
+          switch (stage.layout) {
+            case "move-jump":
+              platforms = [
+                makeTutorialPlatform(0, 350, 230, { h: 50 }),
+                makeTutorialPlatform(320, 305, 180),
+                makeTutorialPlatform(560, 260, 220),
+              ];
+              break;
+            case "run":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              break;
+            case "double-jump":
+              platforms = [
+                makeTutorialPlatform(0, 350, 210, { h: 50 }),
+                makeTutorialPlatform(270, 300, 155),
+                makeTutorialPlatform(480, 250, 280),
+              ];
+              break;
+            case "dash":
+              platforms = [
+                makeTutorialPlatform(0, 350, 260, { h: 50 }),
+                makeTutorialPlatform(390, 350, 370, { h: 50 }),
+              ];
+              break;
+            case "moving-platform":
+              platforms = [
+                makeTutorialPlatform(0, 350, 190, { h: 50 }),
+                makeTutorialPlatform(260, 310, 140, {
+                  moveRange: 45,
+                  moveSpeed: 1.5,
+                }),
+                makeTutorialPlatform(490, 310, 270, { h: 50 }),
+              ];
+              break;
+            case "phase-platform":
+              platforms = [
+                makeTutorialPlatform(0, 350, 190, { h: 50 }),
+                makeTutorialPlatform(250, 305, 140, { isPhase: true }),
+                makeTutorialPlatform(440, 305, 320, { h: 50 }),
+              ];
+              break;
+            case "speed-zones":
+              platforms = [
+                makeTutorialPlatform(0, 350, 370, {
+                  h: 50,
+                  hasSpeedZone: true,
+                  speedZoneType: "boost",
+                  speedZoneX: 120,
+                  speedZoneW: 70,
+                  speedZoneDuration: 240,
+                  speedZoneMul: 1.6,
+                }),
+                makeTutorialPlatform(370, 350, 390, {
+                  h: 50,
+                  hasSpeedZone: true,
+                  speedZoneType: "slow",
+                  speedZoneX: 80,
+                  speedZoneW: 70,
+                  speedZoneDuration: 240,
+                  speedZoneMul: 0.6,
+                }),
+              ];
+              break;
+            case "spikes":
+              platforms = [
+                makeTutorialPlatform(0, 350, 760, {
+                  h: 50,
+                  hasSpike: true,
+                  spikeX: 270,
+                  spikeW: 42,
+                  spikeH: 18,
+                  spikeShape: "wide",
+                }),
+              ];
+              break;
+            case "seeker":
+              platforms = [
+                makeTutorialPlatform(0, 350, 200, { h: 50 }),
+                makeTutorialPlatform(200, 350, 400, {
+                  h: 50,
+                  hasSeeker: true,
+                  seekerX: 180,
+                  seekerW: 24,
+                  seekerH: 16,
+                  seekerShape: "split",
+                }),
+                makeTutorialPlatform(600, 350, 160, { h: 50 }),
+              ];
+              break;
+            case "sinking":
+              platforms = [
+                makeTutorialPlatform(0, 350, 190, { h: 50 }),
+                makeTutorialPlatform(250, 310, 150, { isSinking: true }),
+                makeTutorialPlatform(470, 350, 290, { h: 50 }),
+              ];
+              break;
+            case "fake-hazard":
+              platforms = [
+                makeTutorialPlatform(0, 350, 260, {
+                  h: 50,
+                  hasFakeHazard: true,
+                  fakeType: "ghostSpike",
+                  fakeX: 100,
+                  fakeW: 36,
+                  fakeH: 18,
+                  fakeRewardType: "shield",
+                }),
+                makeTutorialPlatform(260, 350, 500, {
+                  h: 50,
+                  hasFakeHazard: true,
+                  fakeType: "ghostSpike",
+                  fakeX: 110,
+                  fakeW: 36,
+                  fakeH: 18,
+                  fakeRewardType: "slowTime",
+                }),
+              ];
+              break;
+            case "shield":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              shieldItem = {
+                type: "shield",
+                x: 360,
+                y: 320,
+                w: 20,
+                h: 20,
+                collected: false,
+              };
+              break;
+            case "slow-time":
+              platforms = [
+                makeTutorialPlatform(0, 350, 280, { h: 50 }),
+                makeTutorialPlatform(290, 320, 100, {
+                  moveRange: 30,
+                  moveSpeed: 1.5,
+                }),
+                makeTutorialPlatform(400, 350, 360, { h: 50 }),
+              ];
+              shieldItem = {
+                type: "slowTime",
+                x: 110,
+                y: 320,
+                w: 20,
+                h: 20,
+                collected: false,
+              };
+              break;
+            case "extra-life":
+              platforms = [
+                makeTutorialPlatform(0, 350, 760, {
+                  h: 50,
+                  hasSpike: true,
+                  spikeX: 310,
+                  spikeW: 42,
+                  spikeH: 18,
+                  spikeShape: "wide",
+                }),
+              ];
+              if (!tutorialActions.has("extraLife")) {
+                shieldItem = {
+                  type: "extraLife",
+                  x: 120,
+                  y: 320,
+                  w: 20,
+                  h: 20,
+                  collected: false,
+                };
+              }
+              break;
+            case "gravity-well":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              wells = [{ x: 360, y: 310, r: 110, core: 10 }];
+              break;
+            case "gravity-well-teleport":
+              if (tutorialWellTeleportComplete) {
+                platforms = [
+                  makeTutorialPlatform(0, 350, 180, { h: 50 }),
+                  makeTutorialPlatform(250, 300, 150),
+                  makeTutorialPlatform(470, 350, 290, { h: 50 }),
+                ];
+              } else {
+                platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+                wells = [{ x: 160, y: 320, r: 95, core: 0 }];
+              }
+              break;
+            case "lava":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              hazards = [
+                {
+                  type: "lava",
+                  x: 350,
+                  w: 38,
+                  y: 400,
+                  h: 0,
+                  maxH: 100,
+                  speed: 1.8,
+                  rising: true,
+                  hold: 0,
+                  holdMax: 90,
+                  warned: false,
+                },
+              ];
+              break;
+            case "info":
+            case "restarts":
+            case "achievements":
+              platforms = [makeTutorialPlatform(0, 350, 760, { h: 50 })];
+              break;
+          }
 
-          goal.x = 5530;
-          goal.y = 175;
+          goal.x = 700;
+          goal.y = stage.goalY ?? 310;
           goal.w = 40;
           goal.h = 40;
           tutorialHintText = "";
@@ -2458,6 +3078,310 @@
           speedDemonRunHeldThisLevel = !!(keys["ShiftLeft"] || keys["ShiftRight"]);
         }
 
+        function resetTutorialPlayer() {
+          for (const code of [
+            "ArrowLeft",
+            "ArrowRight",
+            "KeyA",
+            "KeyD",
+            "KeyW",
+            "ArrowUp",
+            "Space",
+            "ShiftLeft",
+            "ShiftRight",
+            "KeyQ",
+          ]) {
+            keys[code] = 0;
+          }
+          resetPlayerForRun(330);
+          player.momentumX = 0;
+          player.grounded = false;
+          player.hasShield = false;
+          slowTimeTimer = 0;
+          hasExtraLife = false;
+          updatePowerupStatusUi();
+          player.spaghettified = false;
+          player.deathScale = 1;
+          player.deathRotate = 0;
+          player.standPlatform = null;
+          player.speedZoneTimer = 0;
+          player.speedZoneType = null;
+          player.speedZoneMul = 1;
+        }
+
+        function showGravityWellTeleportNotice(message) {
+          cpNotif.textContent = message;
+          cpNotif.style.opacity = "1";
+          setTimeout(() => {
+            if (cpNotif.textContent === message) {
+              cpNotif.textContent = "Checkpoint Reached";
+              cpNotif.style.opacity = "0";
+            }
+          }, 2200);
+        }
+
+        function teleportFromTutorialWell(well) {
+          startGravityWellTeleportAnimation({ isTutorial: true, well });
+        }
+
+        function teleportForwardFromGravityWell(well) {
+          const maxAdvance = speedRunMode
+            ? Math.min(GRAVITY_WELL_TELEPORT_MAX_LEVELS, 100 - currentLevel)
+            : GRAVITY_WELL_TELEPORT_MAX_LEVELS;
+          if (maxAdvance < GRAVITY_WELL_TELEPORT_MIN_LEVELS) return;
+
+          const levelsAdvanced =
+            GRAVITY_WELL_TELEPORT_MIN_LEVELS +
+            Math.floor(
+              Math.random() *
+                (maxAdvance - GRAVITY_WELL_TELEPORT_MIN_LEVELS + 1),
+            );
+          startGravityWellTeleportAnimation({ levelsAdvanced, well });
+        }
+
+        function startGravityWellTeleportAnimation({
+          isTutorial = false,
+          levelsAdvanced = 0,
+          well = null,
+        } = {}) {
+          gravityWellTeleportAnimation = {
+            isTutorial,
+            levelsAdvanced,
+            well,
+            wellScreenX: well ? well.x - (player.x - 150) : 400,
+            wellScreenY: well ? well.y : 200,
+            wellRadius: well ? well.r : 40,
+            elapsedMs: 0,
+            lastUpdateAt: performance.now(),
+            destinationReady: false,
+          };
+        }
+
+        function getGravityWellTeleportLayerScale(layer) {
+          const animation = gravityWellTeleportAnimation;
+          if (!animation) return 1;
+          const sceneElapsedMs = Math.max(
+            0,
+            animation.elapsedMs -
+              GRAVITY_WELL_TELEPORT_PRELUDE_MOVE_MS -
+              GRAVITY_WELL_TELEPORT_PRELUDE_GROW_MS,
+          );
+
+          const layerIndex = GRAVITY_WELL_TELEPORT_LAYERS.indexOf(layer);
+          if (layerIndex < 0) return 1;
+
+          const layerCount = GRAVITY_WELL_TELEPORT_LAYERS.length;
+          const suckDuration =
+            layerCount * GRAVITY_WELL_TELEPORT_LAYER_DURATION_MS;
+          const revealStart = suckDuration + GRAVITY_WELL_TELEPORT_HOLD_MS;
+          const revealDuration =
+            layerCount * GRAVITY_WELL_TELEPORT_REVEAL_LAYER_DURATION_MS;
+          const smoothStep = (value) => value * value * (3 - 2 * value);
+
+          if (sceneElapsedMs < suckDuration) {
+            const progress =
+              (sceneElapsedMs -
+                layerIndex * GRAVITY_WELL_TELEPORT_LAYER_DURATION_MS) /
+              GRAVITY_WELL_TELEPORT_LAYER_DURATION_MS;
+            if (progress <= 0) return 1;
+            if (progress >= 1) return 0;
+            return 1 - smoothStep(progress);
+          }
+
+          if (sceneElapsedMs < revealStart) return 0;
+
+          const revealProgress =
+            (sceneElapsedMs -
+              revealStart -
+              layerIndex * GRAVITY_WELL_TELEPORT_REVEAL_LAYER_DURATION_MS) /
+            GRAVITY_WELL_TELEPORT_REVEAL_LAYER_DURATION_MS;
+          if (revealProgress <= 0) return 0;
+          if (revealProgress >= 1) return 1;
+          return smoothStep(revealProgress);
+        }
+
+        function updateGravityWellTeleportAnimation() {
+          const animation = gravityWellTeleportAnimation;
+          if (!animation) return;
+
+          const now = performance.now();
+          animation.elapsedMs += Math.min(
+            50,
+            Math.max(0, now - animation.lastUpdateAt),
+          );
+          animation.lastUpdateAt = now;
+          const sceneElapsedMs = Math.max(
+            0,
+            animation.elapsedMs -
+              GRAVITY_WELL_TELEPORT_PRELUDE_MOVE_MS -
+              GRAVITY_WELL_TELEPORT_PRELUDE_GROW_MS,
+          );
+
+          const layerCount = GRAVITY_WELL_TELEPORT_LAYERS.length;
+          const suckDuration =
+            layerCount * GRAVITY_WELL_TELEPORT_LAYER_DURATION_MS;
+          const revealStart = suckDuration + GRAVITY_WELL_TELEPORT_HOLD_MS;
+          const animationDuration =
+            revealStart +
+            layerCount * GRAVITY_WELL_TELEPORT_REVEAL_LAYER_DURATION_MS;
+
+          if (!animation.destinationReady && sceneElapsedMs >= revealStart) {
+            animation.destinationReady = true;
+            clearWinterCarCrash();
+            if (animation.isTutorial) {
+              tutorialWellTeleportComplete = true;
+              markTutorialAction("wellTeleport");
+              generateTutorialLevel();
+              resetTutorialPlayer();
+            } else {
+              currentLevel += animation.levelsAdvanced;
+              if (!speedRunMode) lastCheckpoint = currentLevel;
+              setLevelDisplay();
+              resetPlayerForRun(200);
+              player.speedZoneTimer = 0;
+              player.speedZoneType = null;
+              player.speedZoneMul = 1;
+              player.standPlatform = null;
+              generateLevel();
+              if (speedRunMode) resetSpeedRunGlitchWall();
+            }
+          }
+
+          if (sceneElapsedMs >= animationDuration) {
+            gravityWellTeleportAnimation = null;
+            if (animation.isTutorial) {
+              showGravityWellTeleportNotice(
+                "Tutorial warp! In regular play, this is a 2% chance to jump 5-10 levels.",
+              );
+            } else {
+              showGravityWellTeleportNotice(
+                speedRunMode
+                  ? `Gravity well warp! Jumped ahead ${animation.levelsAdvanced} levels.`
+                  : `Gravity well warp! Jumped ahead ${animation.levelsAdvanced} levels. Checkpoint set at Level ${currentLevel}.`,
+              );
+            }
+          }
+        }
+
+        function drawGravityWellTeleportPortal(x, y, radius, elapsedSeconds) {
+          ctx.save();
+          ctx.translate(x, y);
+
+          const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, radius * 1.8);
+          glow.addColorStop(0, "rgba(0,0,0,1)");
+          glow.addColorStop(0.55, "rgba(10,4,22,0.98)");
+          glow.addColorStop(0.78, "rgba(104,67,170,0.75)");
+          glow.addColorStop(1, "rgba(120,80,190,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * 1.8, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "#000";
+          ctx.beginPath();
+          ctx.arc(0, 0, radius * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.shadowBlur = Math.min(42, radius * 0.4);
+          ctx.shadowColor = "#a887f5";
+          for (let ring = 0; ring < 3; ring++) {
+            const ringRadius = radius * (0.8 + ring * 0.24);
+            const rotation = elapsedSeconds * (ring % 2 === 0 ? 1 : -1);
+            ctx.strokeStyle = `rgba(190,160,255,${0.75 - ring * 0.16})`;
+            ctx.lineWidth = Math.max(1, 2 - ring * 0.35);
+            ctx.beginPath();
+            ctx.ellipse(
+              0,
+              0,
+              ringRadius,
+              ringRadius * (0.54 + ring * 0.08),
+              rotation,
+              elapsedSeconds * 1.8 + ring,
+              elapsedSeconds * 1.8 + ring + Math.PI * 1.35,
+            );
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        function drawGravityWellTeleportEffect() {
+          const animation = gravityWellTeleportAnimation;
+          if (!animation) return;
+
+          const preludeMoveProgress = Math.min(
+            1,
+            animation.elapsedMs / GRAVITY_WELL_TELEPORT_PRELUDE_MOVE_MS,
+          );
+          const preludeDuration =
+            GRAVITY_WELL_TELEPORT_PRELUDE_MOVE_MS +
+            GRAVITY_WELL_TELEPORT_PRELUDE_GROW_MS;
+          const smoothStep = (value) => value * value * (3 - 2 * value);
+          if (animation.elapsedMs < preludeDuration) {
+            const growProgress = smoothStep(
+              Math.max(
+                0,
+                Math.min(
+                  1,
+                  (animation.elapsedMs -
+                    GRAVITY_WELL_TELEPORT_PRELUDE_MOVE_MS) /
+                    GRAVITY_WELL_TELEPORT_PRELUDE_GROW_MS,
+                ),
+              ),
+            );
+            const moveProgress = smoothStep(preludeMoveProgress);
+            const x =
+              animation.wellScreenX +
+              (canvas.width / 2 - animation.wellScreenX) * moveProgress;
+            const y =
+              animation.wellScreenY +
+              (canvas.height / 2 - animation.wellScreenY) * moveProgress;
+            const radius =
+              animation.wellRadius + (190 - animation.wellRadius) * growProgress;
+            drawGravityWellTeleportPortal(
+              x,
+              y,
+              radius,
+              animation.elapsedMs / 1000,
+            );
+            return;
+          }
+
+          const sceneElapsedMs = animation.elapsedMs - preludeDuration;
+          const suckDuration =
+            GRAVITY_WELL_TELEPORT_LAYERS.length *
+            GRAVITY_WELL_TELEPORT_LAYER_DURATION_MS;
+          const revealStart = suckDuration + GRAVITY_WELL_TELEPORT_HOLD_MS;
+          const revealDuration =
+            GRAVITY_WELL_TELEPORT_LAYERS.length *
+            GRAVITY_WELL_TELEPORT_REVEAL_LAYER_DURATION_MS;
+          const revealProgress = Math.max(
+            0,
+            Math.min(1, (sceneElapsedMs - revealStart) / revealDuration),
+          );
+          const opacity = 1 - revealProgress;
+          const elapsedSeconds = sceneElapsedMs / 1000;
+          const suckProgress = Math.min(1, sceneElapsedMs / suckDuration);
+          const radius = 190 - suckProgress * 146;
+
+          if (
+            sceneElapsedMs >= suckDuration &&
+            sceneElapsedMs < revealStart
+          ) {
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+
+          ctx.save();
+          ctx.globalAlpha = opacity;
+          drawGravityWellTeleportPortal(
+            canvas.width / 2,
+            canvas.height / 2,
+            radius,
+            elapsedSeconds,
+          );
+          ctx.restore();
+        }
+
         function die() {
           if (player.spaghettified) return;
           if (customLevelActive) {
@@ -2468,6 +3392,8 @@
             const loaded = applyCustomLevelToWorld(customLevelDraft);
             resetPlayerForRun(loaded.spawn.y, loaded.spawn.x);
             player.hasShield = false;
+            slowTimeTimer = 0;
+            updatePowerupStatusUi();
             player.spaghettified = false;
             player.deathScale = 1;
             player.deathRotate = 0;
@@ -2487,11 +3413,23 @@
           if (!tutorialMode && !speedRunMode && currentTheme === "magma") {
             unlockAchievement("floorIsLava");
           }
+          const tutorialExtraLifeStage =
+            tutorialMode &&
+            tutorialStages[tutorialStageIndex].layout === "extra-life";
+          const usedExtraLife =
+            (isRunMode() || tutorialExtraLifeStage) && hasExtraLife;
+          if (usedExtraLife) {
+            hasExtraLife = false;
+            updatePowerupStatusUi();
+            if (tutorialExtraLifeStage) {
+              markTutorialAction("extraLifeUsed");
+            }
+          }
           
           shake = 15;
           deathCount++;
           document.getElementById("deaths").textContent = deathCount;
-          if (!tutorialMode) {
+          if (!tutorialMode && !usedExtraLife) {
             currentLevel = lastCheckpoint;
           }
           setLevelDisplay();
@@ -2500,11 +3438,15 @@
           setTimeout(() => (container.style.borderColor = "#333"), 200);
           if (tutorialMode) {
             generateTutorialLevel();
+            resetTutorialPlayer();
           } else {
             generateLevel();
+            resetPlayerForRun(330);
+            if (speedRunMode) resetSpeedRunGlitchWall();
           }
-          resetPlayerForRun(330);
           player.hasShield = false;
+          slowTimeTimer = 0;
+          updatePowerupStatusUi();
           player.spaghettified = false;
           player.deathScale = 1;
           player.deathRotate = 0;
@@ -2517,6 +3459,13 @@
           player.speedZoneType = null;
           player.speedZoneMul = 1;
           player.standPlatform = null;
+          if (usedExtraLife) {
+            showPowerupNotice(
+              tutorialExtraLifeStage
+                ? "Extra Life used. You restarted this tutorial stage."
+                : `Extra Life used. You restarted Level ${currentLevel}.`,
+            );
+          }
         }
         function findSafePlatform() {
           let s = platforms;
@@ -2640,6 +3589,7 @@
           player.grounded = false;
           player.jumpBuffer = 0;
           if (useAirJump) player.hasAirJump = false;
+          markTutorialAction(useAirJump ? "doubleJump" : "jump");
 
           // Count only run-mode jumps (exclude tutorial and speedrun achievements).
           if (!tutorialMode && !speedRunMode) {
@@ -2664,6 +3614,7 @@
         }
 
         function win() {
+          clearWinterCarCrash();
           if (customLevelActive) {
             play.wn();
             cpNotif.textContent = "Custom Level Complete!";
@@ -2688,6 +3639,17 @@
             return;
           }
           if (tutorialMode) {
+            if (tutorialStageIndex < tutorialStages.length - 1) {
+              play.cp();
+              tutorialWellTeleportComplete = false;
+              tutorialStageIndex++;
+              tutorialActions.clear();
+              clearPowerupInventory();
+              generateTutorialLevel();
+              resetTutorialPlayer();
+              return;
+            }
+            running = false;
             play.cp();
             const prevText = cpNotif.textContent;
             cpNotif.textContent = "Tutorial Complete! Showing settings + notes next...";
@@ -2795,9 +3757,41 @@
 
         // Main game simulation, runs every frame before draw()
         function update() {
+          if (gravityWellTeleportAnimation) {
+            if (running && !isPaused) updateGravityWellTeleportAnimation();
+            return;
+          }
           if (!running || isPaused) return;
           if (makerMode && !makerTesting) return;
           frameCount++;
+          const worldMotionScale = slowTimeTimer > 0 ? 0.5 : 1;
+          if (slowTimeTimer > 0) slowTimeTimer--;
+          updatePowerupStatusUi();
+          if (currentTheme === "winter") {
+            if (winterCrashCooldown > 0) winterCrashCooldown--;
+            if (winterCrashWorldX !== null) {
+              winterCrashAge++;
+              const crashScreenX = winterCrashWorldX - (player.x - 150) * 0.56;
+              if (
+                winterCrashAge >= winterCrashIgnitionFrames + winterCrashBurnFrames ||
+                crashScreenX < -100 ||
+                crashScreenX > canvas.width + 100
+              ) {
+                clearWinterCarCrash();
+              }
+            }
+            winterCrashCheckTimer--;
+            if (winterCrashCheckTimer <= 0) {
+              winterCrashCheckTimer = 180 + Math.floor(Math.random() * 181);
+              if (
+                winterCrashWorldX === null &&
+                winterCrashCooldown <= 0 &&
+                Math.random() < 0.035
+              ) {
+                triggerWinterCarCrash();
+              }
+            }
+          }
           if (shake > 0) shake *= 0.9;
           if (flashAlpha > 0) flashAlpha -= 0.02;
           player.stretchX += (1 - player.stretchX) * 0.15;
@@ -2806,7 +3800,7 @@
           if (speedRunMode && !speedRunGameOverMode) {
             const elapsedTime = Date.now() - speedRunStartTime;
             document.getElementById("speedRunTimer").textContent = formatSpeedRunTime(elapsedTime);
-            speedRunGlitchWallX += speedRunGlitchWallSpeed;
+            speedRunGlitchWallX += speedRunGlitchWallSpeed * worldMotionScale;
             if (
               player.x + player.w > speedRunGlitchWallX &&
               player.x < speedRunGlitchWallX + speedRunGlitchWallW
@@ -2848,6 +3842,29 @@
             }
             return;
           }
+          if (adminFlyEnabled) {
+            const horizontalInput =
+              (keys["ArrowRight"] || keys["KeyD"] ? 1 : 0) -
+              (keys["ArrowLeft"] || keys["KeyA"] ? 1 : 0);
+            const verticalInput =
+              (keys["ArrowDown"] || keys["KeyS"] ? 1 : 0) -
+              (keys["ArrowUp"] || keys["KeyW"] || keys["Space"] ? 1 : 0);
+            const flySpeed =
+              player.speed * (keys["ShiftLeft"] || keys["ShiftRight"] ? 2 : 1);
+            player.x = Math.max(0, player.x + horizontalInput * flySpeed);
+            player.y = Math.max(
+              0,
+              Math.min(
+                canvas.height - player.h,
+                player.y + verticalInput * flySpeed,
+              ),
+            );
+            player.vx = horizontalInput * flySpeed;
+            player.vy = verticalInput * flySpeed;
+            player.grounded = false;
+            player.standPlatform = null;
+            return;
+          }
           if (keys["ShiftLeft"] || keys["ShiftRight"] || player.dashTimer > 0) {
             player.trail.push({ x: player.x, y: player.y });
           if (player.trail.length > 12) player.trail.shift();
@@ -2869,6 +3886,11 @@
             }
           }
           if (activeSpeedZone) {
+            if (activeSpeedZone.speedZoneType === "boost") {
+              markTutorialAction("boostZone");
+            } else if (activeSpeedZone.speedZoneType === "slow") {
+              markTutorialAction("slowZone");
+            }
             if (player.speedZoneType === activeSpeedZone.speedZoneType) {
               player.speedZoneTimer = Math.max(
                 player.speedZoneTimer,
@@ -2905,6 +3927,7 @@
           const dashPressed = dashKeyDown && !player.dashHeld;
           player.dashHeld = dashKeyDown;
           if (dashPressed && player.dashCooldown === 0 && player.dashTimer === 0) {
+            markTutorialAction("dash");
             player.dashTimer = player.dashDuration;
             // Determine dash direction based on current momentum or input
             let dashDir = player.momentumX !== 0 ? Math.sign(player.momentumX) : 
@@ -2935,6 +3958,10 @@
             (keys["ArrowRight"] || keys["KeyD"] ? 1 : 0) -
             (keys["ArrowLeft"] || keys["KeyA"] ? 1 : 0);
           if (inputDir !== 0) {
+            markTutorialAction("move");
+            if (keys["ShiftLeft"] || keys["ShiftRight"]) {
+              markTutorialAction("run");
+            }
             noMoveStartMoved = true;
             player.momentumX += inputDir * 0.6;
             player.momentumX = Math.max(-s, Math.min(s, player.momentumX));
@@ -2953,13 +3980,48 @@
           
           player.vy += 0.6;
           let dead = false,
-            suckedIn = false;
+            suckedIn = false,
+            wellTeleportRequested = false,
+            teleportWell = null;
+          const wellsInRange = new Set();
+          const wellsAtTeleportCore = new Set();
           wells.forEach((w) => {
             let dx = w.x - (player.x + 10),
               dy = w.y - (player.y + 10),
               dist = Math.sqrt(dx * dx + dy * dy);
             if (dist < w.r) {
-              let f = (1 - dist / w.r) * 1.1;
+              wellsInRange.add(w);
+              if (dist < GRAVITY_WELL_TELEPORT_CORE_RADIUS) {
+                wellsAtTeleportCore.add(w);
+              }
+              if (
+                dist < GRAVITY_WELL_TELEPORT_CORE_RADIUS &&
+                !playerWellsAtTeleportCore.has(w) &&
+                !wellTeleportRequested
+              ) {
+                const tutorialTeleportDemo =
+                  tutorialMode &&
+                  tutorialStages[tutorialStageIndex].layout === "gravity-well-teleport" &&
+                  !tutorialWellTeleportComplete;
+                const randomTeleportAllowed =
+                  !tutorialMode &&
+                  !customLevelActive &&
+                  (!speedRunMode ||
+                    currentLevel <=
+                      100 - GRAVITY_WELL_TELEPORT_MIN_LEVELS);
+                if (tutorialTeleportDemo || (w.isTestWell && randomTeleportAllowed)) {
+                  wellTeleportRequested = true;
+                        teleportWell = w;
+                } else if (
+                  randomTeleportAllowed &&
+                  Math.random() < GRAVITY_WELL_TELEPORT_CHANCE
+                ) {
+                  wellTeleportRequested = true;
+                        teleportWell = w;
+                }
+              }
+              markTutorialAction("gravityWell");
+              let f = (1 - dist / w.r) * 1.1 * worldMotionScale;
               player.vx += (dx / dist) * f;
               player.vy += (dy / dist) * f;
               if (w.core > 0 && dist < w.core) {
@@ -2978,6 +4040,20 @@
               }
             }
           });
+          playerWellsInRange.clear();
+          wellsInRange.forEach((w) => playerWellsInRange.add(w));
+          playerWellsAtTeleportCore.clear();
+          wellsAtTeleportCore.forEach((w) =>
+            playerWellsAtTeleportCore.add(w),
+          );
+          if (wellTeleportRequested) {
+            if (tutorialMode) {
+              teleportFromTutorialWell(teleportWell);
+            } else {
+              teleportForwardFromGravityWell(teleportWell);
+            }
+            return;
+          }
           if (player.grounded) player.coyoteTime = 6;
           else if (player.coyoteTime > 0) player.coyoteTime--;
           const jumpPressed =
@@ -3009,27 +4085,27 @@
               }
               if (h.h >= h.maxH && h.rising) {
                 h.h = h.maxH;
-                h.hold = (h.hold || 0) + 1;
+                h.hold = (h.hold || 0) + worldMotionScale;
                 if (h.hold >= h.holdMax) {
                   h.rising = false;
                   h.hold = 0;
                 }
               } else if (h.h <= 0 && !h.rising) {
                 h.h = 0;
-                h.hold = (h.hold || 0) + 1;
+                h.hold = (h.hold || 0) + worldMotionScale;
                 if (h.hold >= h.holdMax) {
                   h.rising = true;
                   h.hold = 0;
                   h.warned = false;
                 }
               } else {
-                h.h += h.rising ? h.speed : -h.speed;
+                h.h += (h.rising ? h.speed : -h.speed) * worldMotionScale;
                 h.h = Math.max(0, Math.min(h.maxH, h.h));
               }
               h.y = 400 - h.h;
 
               // emit rim particles while active
-              if (h.h > 10 && Math.random() < 0.35) {
+              if (h.h > 10 && currentTheme !== "winter" && Math.random() < 0.35) {
                 const lavaFx = getLavaFx(currentTheme);
                 lavaParticles.push({
                   x: h.x + Math.random() * h.w,
@@ -3045,7 +4121,7 @@
                 });
               }
             } else if (h.type === "seeker") {
-              h.x += (h.speed || 2.2) * (h.dir || 1);
+              h.x += (h.speed || 2.2) * (h.dir || 1) * worldMotionScale;
               if (h.x >= h.maxX) {
                 h.x = h.maxX;
                 h.dir = -1;
@@ -3054,7 +4130,7 @@
                 h.dir = 1;
               }
             } else if (h.r) {
-              h.sy += h.s * h.dir;
+              h.sy += h.s * h.dir * worldMotionScale;
               if (h.sy > h.r || h.sy < 50) h.dir *= -1;
               h.y = h.sy;
             }
@@ -3071,12 +4147,12 @@
             const oY = p.y;
             if (p.moveRange > 0) {
               let oX = p.x;
-              p.x += p.moveSpeed * p.moveDir;
+              p.x += p.moveSpeed * p.moveDir * worldMotionScale;
               if (p.x > p.startX + p.moveRange || p.x < p.startX - p.moveRange)
                 p.moveDir *= -1;
               dX = p.x - oX;
             }
-            if (p.isSinking && p.isTouched) p.y += 2.5;
+            if (p.isSinking && p.isTouched) p.y += 2.5 * worldMotionScale;
             dY = p.y - oY;
             p.deltaX = dX;
             p.deltaY = dY;
@@ -3086,7 +4162,7 @@
               Math.abs(dY),
             );
             if (p.hasSeeker) {
-              p.seekerX += 2.5 * p.seekerDir;
+              p.seekerX += 2.5 * p.seekerDir * worldMotionScale;
               if (p.seekerX > p.w - p.seekerW || p.seekerX < 0) p.seekerDir *= -1;
             }
           });
@@ -3128,6 +4204,13 @@
               }
             }
             if (carryPlatform) {
+              if (
+                carryPlatform.moveRange > 0 &&
+                ((carryPlatform.deltaX || 0) !== 0 ||
+                  (carryPlatform.deltaY || 0) !== 0)
+              ) {
+                markTutorialAction("movingPlatform");
+              }
               resolvedX += carryPlatform.deltaX || 0;
               resolvedY += carryPlatform.deltaY || 0;
             }
@@ -3181,7 +4264,11 @@
                     resolvedY += p.deltaY || 0;
                     inheritedLandingMove = true;
                   }
-                  if (p.isSinking) p.isTouched = true;
+                  if (p.isSinking) {
+                    p.isTouched = true;
+                    markTutorialAction("sinkingPlatform");
+                  }
+                  if (p.isPhase) markTutorialAction("phasePlatform");
                   player.standPlatform = p;
                   if (!wasGrounded) {
                     player.stretchX = 1.5;
@@ -3199,10 +4286,9 @@
           nX = resolvedX;
           nY = resolvedY;
 
-          const activeShieldItems = customLevelActive
-            ? customLevelShieldItems
-            : (shieldItem ? [shieldItem] : []);
-          for (const s of activeShieldItems) {
+          updateDroppedPowerups();
+          const activePowerupItems = getActivePowerupItems();
+          for (const s of activePowerupItems) {
             if (!s || s.collected) continue;
             if (
               nX < s.x + s.w &&
@@ -3210,8 +4296,20 @@
               nY < s.y + s.h &&
               nY + player.h > s.y
             ) {
+              const powerupType = s.type || "shield";
+              if (hasActivePowerup()) {
+                if (!storePowerup(powerupType)) continue;
+                showPowerupNotice(
+                  `${getPowerupDisplayName(powerupType)} stored in the box. Press F to drop it.`,
+                );
+              } else {
+                if (!activatePowerup(powerupType)) continue;
+              }
               s.collected = true;
-              player.hasShield = true;
+              if (s.isDropped) {
+                droppedPowerupItems.splice(droppedPowerupItems.indexOf(s), 1);
+                markTutorialAction("recoverPowerup");
+              }
               play.wn();
               break;
             }
@@ -3272,10 +4370,70 @@
               return;
             }
           }
+          const previousPlayerX = player.x;
           player.x = nX;
           player.y = nY;
+          for (const p of platforms) {
+            if (!p.hasFakeHazard) continue;
+            const fakeLeft = p.x + p.fakeX;
+            const fakeRight = fakeLeft + p.fakeW;
+            const fakeTop = p.y - p.fakeH;
+            const playerLeft = Math.min(previousPlayerX, player.x);
+            const playerRight = Math.max(
+              previousPlayerX + player.w,
+              player.x + player.w,
+            );
+            if (
+              playerRight > fakeLeft &&
+              playerLeft < fakeRight &&
+              player.y + player.h > fakeTop &&
+              player.y < p.y
+            ) {
+              awardGhostObstaclePowerup(p);
+            }
+          }
           if (Math.abs(player.x - noMoveStartX) > 1.5) {
             noMoveStartMoved = true;
+          }
+          if (tutorialMode) {
+            for (const p of platforms) {
+              if (
+                p.hasSpike &&
+                player.x > p.x + p.spikeX + p.spikeW
+              ) {
+                markTutorialAction("spikeClear");
+              }
+              if (p.hasSeeker && player.x > p.x + p.w) {
+                markTutorialAction("seekerClear");
+              }
+              if (
+                p.isSinking &&
+                tutorialActions.has("sinkingPlatform") &&
+                inputDir !== 0 &&
+                player.x > p.x + p.w
+              ) {
+                markTutorialAction("sinkingEscape");
+              }
+              if (
+                p.hasFakeHazard &&
+                player.x > p.x + p.fakeX + p.fakeW
+              ) {
+                markTutorialAction("fakeHazard");
+              }
+            }
+            for (const hazard of hazards) {
+              if (hazard.type === "lava" && player.x > hazard.x + hazard.w) {
+                markTutorialAction("lavaClear");
+              }
+            }
+            if (tutorialActions.has("gravityWell") && inputDir !== 0) {
+              const stillInsideWell = wells.some((well) => {
+                const dx = well.x - (player.x + 10);
+                const dy = well.y - (player.y + 10);
+                return Math.sqrt(dx * dx + dy * dy) < well.r;
+              });
+              if (!stillInsideWell) markTutorialAction("wellEscape");
+            }
           }
           if (tutorialMode) updateTutorialHint();
           if (player.grounded) player.hasAirJump = true; // always restore while touching ground
@@ -3293,6 +4451,17 @@
             player.y + player.h > goal.y &&
             player.y < goal.y + goal.h
           ) {
+            if (tutorialMode) {
+              const missingActions = getTutorialMissingActions();
+              if (missingActions.length) {
+                const hint =
+                  `Try ${missingActions.map((action) => tutorialActionLabels[action]).join(", ")} ` +
+                  "before reaching the exit.";
+                tutorialHintText = hint;
+                tutorialHintEl.textContent = hint;
+                return;
+              }
+            }
             win();
             return;
           }
@@ -3332,7 +4501,32 @@
             ctx.fillRect(hX + 16, hY - 6, 4, 16);
             ctx.fillRect(hX + 22, hY, 4, 10);
           }
-          if (simpleBackgroundMode) {
+          if (currentTheme === "winter") {
+            const ribbonWidth = Math.max(3, player.w * 0.18);
+            ctx.fillStyle = "#bb354b";
+            ctx.fillRect(x + 1, y + 4, player.w - 2, player.h - 5);
+            ctx.fillStyle = "#d96a73";
+            ctx.fillRect(x + 3, y + 6, player.w - 6, 2);
+            ctx.fillStyle = "#ffd66b";
+            ctx.fillRect(
+              x + player.w / 2 - ribbonWidth / 2,
+              y + 3,
+              ribbonWidth,
+              player.h - 4,
+            );
+            ctx.fillRect(x + 1, y + 9, player.w - 2, 3);
+            ctx.fillStyle = "#a52c42";
+            ctx.fillRect(x, y + 2, player.w, 4);
+            ctx.strokeStyle = "#e9c873";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x + 0.5, y + 2.5, player.w - 1, 4);
+            ctx.fillStyle = "#ffd66b";
+            ctx.beginPath();
+            ctx.ellipse(x + player.w * 0.38, y + 1, player.w * 0.16, 2, -0.5, 0, Math.PI * 2);
+            ctx.ellipse(x + player.w * 0.62, y + 1, player.w * 0.16, 2, 0.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(x + player.w / 2 - 1.5, y - 1, 3, 4);
+          } else if (simpleBackgroundMode) {
             ctx.fillStyle = SIMPLE_THEME_PLAYER_COLORS[currentTheme] || c;
             ctx.fillRect(x, y, player.w, player.h);
             ctx.strokeStyle = "rgba(255,255,255,0.35)";
@@ -3417,6 +4611,77 @@
             ctx.fillRect(x + 12, y + 11, 2, 2);
             ctx.fillStyle = "#9de4c9";
             ctx.fillRect(x + 15, y + 12, 2, 2);
+          } else if (currentTheme === "strawberry") {
+            ctx.fillStyle = c;
+            ctx.beginPath();
+            ctx.moveTo(x + player.w / 2, y + player.h);
+            ctx.bezierCurveTo(
+              x - 1,
+              y + player.h * 0.62,
+              x,
+              y + 3,
+              x + player.w / 2,
+              y + 4,
+            );
+            ctx.bezierCurveTo(
+              x + player.w + 1,
+              y + 3,
+              x + player.w + 1,
+              y + player.h * 0.62,
+              x + player.w / 2,
+              y + player.h,
+            );
+            ctx.fill();
+            ctx.strokeStyle = "#a82243";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = "#78bd56";
+            ctx.beginPath();
+            ctx.moveTo(x + 2, y + 5);
+            ctx.lineTo(x + 6, y + 1);
+            ctx.lineTo(x + 10, y + 4);
+            ctx.lineTo(x + 14, y + 1);
+            ctx.lineTo(x + 18, y + 5);
+            ctx.lineTo(x + 15, y + 7);
+            ctx.lineTo(x + 5, y + 7);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "#ffe8a3";
+            for (const seed of [
+              [6, 10],
+              [14, 10],
+              [9, 14],
+              [15, 16],
+              [6, 17],
+            ]) {
+              ctx.beginPath();
+              ctx.ellipse(x + seed[0], y + seed[1], 0.8, 1.2, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else if (currentTheme === "blueberry") {
+            ctx.fillStyle = c;
+            ctx.beginPath();
+            ctx.arc(x + player.w / 2, y + player.h / 2 + 1, player.w * 0.46, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#334d91";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.fillStyle = "rgba(255,255,255,0.35)";
+            ctx.beginPath();
+            ctx.ellipse(x + 7, y + 7, 3.2, 2.2, -0.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#586eb5";
+            ctx.beginPath();
+            for (let point = 0; point < 10; point++) {
+              const angle = -Math.PI / 2 + (point / 10) * Math.PI * 2;
+              const radius = point % 2 === 0 ? 5 : 2.4;
+              const pointX = x + player.w / 2 + Math.cos(angle) * radius;
+              const pointY = y + 3 + Math.sin(angle) * radius;
+              if (point === 0) ctx.moveTo(pointX, pointY);
+              else ctx.lineTo(pointX, pointY);
+            }
+            ctx.closePath();
+            ctx.fill();
           } else if (currentTheme === "aprilfools") {
             const wobble = Math.sin(frameCount * 0.3 + y * 0.1) * 1.4;
             ctx.fillStyle = c;
@@ -3850,6 +5115,9 @@
             ctx.fillStyle = c;
             ctx.fillRect(x, y, player.w, player.h);
           }
+          if (currentTheme === "santasworkshop") {
+            drawSantaHat(x, y, player.w);
+          }
           if (player.speedZoneTimer > 0) {
             const pulse = 0.45 + Math.sin(frameCount / 8) * 0.25;
             if (player.speedZoneType === "boost") {
@@ -3912,7 +5180,7 @@
           const powerupSelect = document.getElementById("makerPowerupTypeSelect");
           if (powerupSelect) powerupSelect.value = makerPowerupType;
           const themeSelect = document.getElementById("makerThemeSelect");
-          if (themeSelect) themeSelect.value = level.theme || "classic";
+          if (themeSelect) themeSelect.value = level.theme || "winter";
           const stopTestBtn = document.getElementById("makerStopTestBtn");
           const testBtn = document.getElementById("makerTestBtn");
           if (stopTestBtn) stopTestBtn.style.display = makerTesting ? "block" : "none";
@@ -4063,22 +5331,41 @@
               ctx.fillStyle = "#ff6a2b";
               ctx.fillRect(o.x - makerCameraX, o.y, o.w, o.h);
             } else if (o.type === "lavaWall") {
-              if (currentTheme === "classicrevamped") {
+              if (currentTheme === "winter") {
+                drawSnowyTownSnowmanWall(o.x - makerCameraX, 400 - o.h, o.w, o.h);
+              } else if (currentTheme === "classicrevamped") {
                 drawClassicRevampedLavaWall(o.x - makerCameraX, 400 - o.h, o.w, o.h);
               } else {
                 ctx.fillStyle = "#ff6a2b";
                 ctx.fillRect(o.x - makerCameraX, 400 - o.h, o.w, o.h);
               }
             } else if (o.type === "seeker") {
-              ctx.fillStyle = "#ff79ff";
-              ctx.fillRect(o.x - makerCameraX, o.y, o.w, o.h);
-              ctx.strokeStyle = "rgba(255, 170, 255, 0.8)";
-              ctx.beginPath();
-              ctx.moveTo(o.x - makerCameraX - (o.range || 0), o.y + o.h / 2);
-              ctx.lineTo(o.x - makerCameraX + o.w + (o.range || 0), o.y + o.h / 2);
-              ctx.stroke();
+              if (currentTheme === "winter") {
+                ctx.strokeStyle = "rgba(174,227,247,0.8)";
+                ctx.beginPath();
+                ctx.moveTo(o.x - makerCameraX - (o.range || 0), o.y + o.h / 2);
+                ctx.lineTo(o.x - makerCameraX + o.w + (o.range || 0), o.y + o.h / 2);
+                ctx.stroke();
+                drawSnowyTownSnowball(
+                  o.x - makerCameraX,
+                  o.y,
+                  o.w,
+                  o.h,
+                  frameCount * 0.1,
+                );
+              } else {
+                ctx.fillStyle = "#ff79ff";
+                ctx.fillRect(o.x - makerCameraX, o.y, o.w, o.h);
+                ctx.strokeStyle = "rgba(255, 170, 255, 0.8)";
+                ctx.beginPath();
+                ctx.moveTo(o.x - makerCameraX - (o.range || 0), o.y + o.h / 2);
+                ctx.lineTo(o.x - makerCameraX + o.w + (o.range || 0), o.y + o.h / 2);
+                ctx.stroke();
+              }
             } else if (o.type === "well") {
-              if (currentTheme === "classicrevamped") {
+              if (currentTheme === "winter") {
+                drawSnowyTownWhirlwind(o.x - makerCameraX, o.y, o.r, o.core);
+              } else if (currentTheme === "classicrevamped") {
                 const drawX = o.x - makerCameraX;
                 const drawY = o.y;
                 const outerR = o.r * 0.95;
@@ -4209,6 +5496,1770 @@
           }
         }
 
+        function drawBerryThemeBackground(themeName, camX) {
+          const strawberry = themeName === "strawberry";
+          const g = ctx.createLinearGradient(0, 0, 0, 400);
+          g.addColorStop(0, themes[themeName].bg);
+          g.addColorStop(1, strawberry ? "#69243a" : "#1d3768");
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, 800, 400);
+
+          ctx.save();
+          ctx.globalAlpha = 0.16;
+          for (let i = 0; i < 10; i++) {
+            const x = ((i * 157 - camX * 0.12 + 1200) % 1000) - 100;
+            const y = 55 + ((i * 73) % 270);
+            const radius = 15 + (i % 4) * 5;
+            if (strawberry) {
+              ctx.fillStyle = "#ff91a5";
+              ctx.beginPath();
+              ctx.moveTo(x, y - radius);
+              ctx.bezierCurveTo(
+                x + radius * 1.4,
+                y - radius * 1.25,
+                x + radius * 1.25,
+                y + radius * 0.45,
+                x,
+                y + radius * 1.55,
+              );
+              ctx.bezierCurveTo(
+                x - radius * 1.25,
+                y + radius * 0.45,
+                x - radius * 1.4,
+                y - radius * 1.25,
+                x,
+                y - radius,
+              );
+              ctx.fill();
+              ctx.fillStyle = "#9cdb72";
+              ctx.beginPath();
+              ctx.ellipse(x, y - radius, radius * 0.7, radius * 0.22, 0, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              ctx.fillStyle = "#a9c7ff";
+              ctx.beginPath();
+              ctx.arc(x, y, radius, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#dce8ff";
+              ctx.beginPath();
+              ctx.arc(x - radius * 0.3, y - radius * 0.35, radius * 0.22, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#586eb5";
+              ctx.beginPath();
+              for (let point = 0; point < 10; point++) {
+                const angle = -Math.PI / 2 + (point / 10) * Math.PI * 2;
+                const pointRadius = point % 2 === 0 ? radius * 0.42 : radius * 0.2;
+                const pointX = x + Math.cos(angle) * pointRadius;
+                const pointY = y + Math.sin(angle) * pointRadius;
+                if (point === 0) ctx.moveTo(pointX, pointY);
+                else ctx.lineTo(pointX, pointY);
+              }
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+
+        function drawBerryPlatform(platform, cameraX, themeName) {
+          const theme = themes[themeName];
+          const x = platform.x - cameraX;
+          ctx.fillStyle = platform.isTouched ? theme.platTouched : theme.plat;
+          ctx.fillRect(x, platform.y, platform.w, platform.h);
+          ctx.fillStyle = theme.accent;
+          ctx.fillRect(x, platform.y, platform.w, Math.min(3, platform.h));
+          ctx.strokeStyle = themeName === "strawberry" ? "#ffb8a8" : "#d5e5ff";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 0.5, platform.y + 0.5, Math.max(0, platform.w - 1), Math.max(0, platform.h - 1));
+
+          for (let dotX = x + 10; dotX < x + platform.w - 4; dotX += 18) {
+            ctx.fillStyle = themeName === "strawberry" ? "#ffe8a3" : "#c8d8ff";
+            ctx.beginPath();
+            ctx.ellipse(dotX, platform.y + Math.min(platform.h - 2, 8), 1.4, 1.8, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        function drawSnowyTownSnowmanWall(x, y, w, h) {
+          if (h <= 0) return;
+
+          const centerX = x + w / 2;
+          const bottom = y + h;
+          const baseRy = h * 0.21;
+          const middleRy = h * 0.17;
+          const headRy = h * 0.12;
+          const baseRx = Math.min(w * 0.62, h * 0.16, 20);
+          const middleRx = baseRx * 0.78;
+          const headRx = baseRx * 0.62;
+          const baseY = bottom - baseRy;
+          const middleY = bottom - baseRy * 2 - middleRy;
+          const headY = bottom - (baseRy + middleRy) * 2 - headRy;
+
+          ctx.save();
+          ctx.shadowBlur = 0;
+          ctx.lineCap = "round";
+          ctx.strokeStyle = "#795638";
+          ctx.lineWidth = Math.max(1.5, Math.min(3, w * 0.08));
+          for (const direction of [-1, 1]) {
+            const armStartX = centerX + direction * middleRx * 0.82;
+            const armEndX = centerX + direction * (middleRx + Math.min(12, w * 0.4));
+            ctx.beginPath();
+            ctx.moveTo(armStartX, middleY);
+            ctx.lineTo(armEndX, middleY - h * 0.06);
+            ctx.lineTo(armEndX + direction * 4, middleY - h * 0.11);
+            ctx.moveTo(armEndX, middleY - h * 0.06);
+            ctx.lineTo(armEndX + direction * 4, middleY - h * 0.02);
+            ctx.stroke();
+          }
+
+          const drawSnowball = (ballX, ballY, radiusX, radiusY) => {
+            const snow = ctx.createRadialGradient(
+              ballX - radiusX * 0.35,
+              ballY - radiusY * 0.4,
+              1,
+              ballX,
+              ballY,
+              Math.max(radiusX, radiusY),
+            );
+            snow.addColorStop(0, "#ffffff");
+            snow.addColorStop(0.7, "#e5f3f8");
+            snow.addColorStop(1, "#a9c7d4");
+            ctx.fillStyle = snow;
+            ctx.strokeStyle = "rgba(248,254,255,0.95)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.ellipse(ballX, ballY, radiusX, radiusY, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          };
+
+          drawSnowball(centerX, baseY, baseRx, baseRy);
+          drawSnowball(centerX, middleY, middleRx, middleRy);
+          drawSnowball(centerX, headY, headRx, headRy);
+
+          if (h > 35) {
+            const scarfY = headY + headRy * 0.8;
+            ctx.strokeStyle = "#c83d50";
+            ctx.lineWidth = Math.max(2, h * 0.035);
+            ctx.beginPath();
+            ctx.moveTo(centerX - middleRx * 0.68, scarfY);
+            ctx.lineTo(centerX + middleRx * 0.68, scarfY);
+            ctx.stroke();
+            ctx.fillStyle = "#c83d50";
+            ctx.beginPath();
+            ctx.moveTo(centerX + middleRx * 0.35, scarfY);
+            ctx.lineTo(centerX + middleRx * 0.55, scarfY + h * 0.12);
+            ctx.lineTo(centerX + middleRx * 0.15, scarfY + h * 0.08);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          ctx.fillStyle = "#29343a";
+          const eyeY = headY - headRy * 0.22;
+          const eyeOffset = headRx * 0.32;
+          const eyeSize = Math.max(0.8, headRx * 0.1);
+          ctx.beginPath();
+          ctx.arc(centerX - eyeOffset, eyeY, eyeSize, 0, Math.PI * 2);
+          ctx.arc(centerX + eyeOffset, eyeY, eyeSize, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#f28a32";
+          ctx.beginPath();
+          ctx.moveTo(centerX + headRx * 0.28, headY);
+          ctx.lineTo(centerX + headRx + Math.min(6, w * 0.2), headY + headRy * 0.12);
+          ctx.lineTo(centerX + headRx * 0.28, headY + headRy * 0.3);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = "#29343a";
+          for (const buttonY of [middleY, middleY + middleRy * 0.42]) {
+            ctx.beginPath();
+            ctx.arc(centerX, buttonY, Math.max(0.8, middleRx * 0.11), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        function drawSnowyTownIcicle(x, baseY, w, h, shape) {
+          if (w <= 0 || h <= 0) return;
+          const shimmer = 0.75 + Math.sin(frameCount * 0.12 + x * 0.04) * 0.25;
+          const inheritedAlpha = ctx.globalAlpha;
+
+          ctx.save();
+          ctx.shadowColor = "#b9edff";
+          ctx.shadowBlur = 5 * shimmer;
+          const drawOne = (icicleX, icicleW, icicleH) => {
+            ctx.globalAlpha = inheritedAlpha;
+            const tipX = icicleX + icicleW * (0.44 + shimmer * 0.08);
+            const gradient = ctx.createLinearGradient(
+              icicleX,
+              baseY - icicleH,
+              icicleX + icicleW,
+              baseY,
+            );
+            gradient.addColorStop(0, "#ffffff");
+            gradient.addColorStop(0.38, "#a9eaff");
+            gradient.addColorStop(1, "#4e9dc5");
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.moveTo(icicleX, baseY);
+            ctx.lineTo(icicleX + icicleW * 0.22, baseY - icicleH * 0.28);
+            ctx.lineTo(tipX, baseY - icicleH);
+            ctx.lineTo(icicleX + icicleW * 0.82, baseY - icicleH * 0.32);
+            ctx.lineTo(icicleX + icicleW, baseY);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = `rgba(239,252,255,${0.65 + shimmer * 0.3})`;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            ctx.globalAlpha = inheritedAlpha * (0.35 + shimmer * 0.35);
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath();
+            ctx.moveTo(icicleX + icicleW * 0.2, baseY - 1);
+            ctx.lineTo(tipX, baseY - icicleH + 2);
+            ctx.lineTo(icicleX + icicleW * 0.48, baseY - icicleH * 0.2);
+            ctx.closePath();
+            ctx.fill();
+          };
+
+          if (shape === "split" && w >= 8) {
+            const gap = Math.max(2, w * 0.14);
+            const icicleW = (w - gap) / 2;
+            drawOne(x, icicleW, h * 0.88);
+            drawOne(x + icicleW + gap, icicleW, h);
+          } else {
+            drawOne(x, w, h);
+          }
+          ctx.restore();
+        }
+
+        function drawSnowyTownSnowball(x, y, w, h, rotation) {
+          const radius = Math.min(w, h) * 0.48;
+          if (radius <= 0) return;
+
+          ctx.save();
+          ctx.translate(x + w / 2, y + h / 2);
+          ctx.rotate(rotation);
+          ctx.shadowColor = "rgba(142,225,255,0.8)";
+          ctx.shadowBlur = 5;
+          const snow = ctx.createRadialGradient(
+            -radius * 0.32,
+            -radius * 0.38,
+            1,
+            0,
+            0,
+            radius,
+          );
+          snow.addColorStop(0, "#ffffff");
+          snow.addColorStop(0.72, "#e5f4fa");
+          snow.addColorStop(1, "#9ec3d2");
+          ctx.fillStyle = snow;
+          ctx.beginPath();
+          ctx.arc(0, 0, radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(245,253,255,0.95)";
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "#29343a";
+          const eyeRadius = Math.max(0.8, radius * 0.12);
+          ctx.beginPath();
+          ctx.arc(-radius * 0.27, -radius * 0.2, eyeRadius, 0, Math.PI * 2);
+          ctx.arc(radius * 0.27, -radius * 0.2, eyeRadius, 0, Math.PI * 2);
+          ctx.fill();
+          for (let i = -1; i <= 1; i++) {
+            ctx.beginPath();
+            ctx.arc(i * radius * 0.22, radius * 0.35, eyeRadius * 0.72, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "rgba(255,255,255,0.8)";
+          ctx.beginPath();
+          ctx.arc(-radius * 0.35, -radius * 0.4, radius * 0.12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        function drawSnowyTownWhirlwind(cx, cy, radius, core) {
+          ctx.save();
+          ctx.shadowBlur = 0;
+          const glow = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, radius);
+          glow.addColorStop(0, core > 0 ? "rgba(28,66,92,0.95)" : "rgba(239,251,255,0.9)");
+          glow.addColorStop(0.38, "rgba(179,231,247,0.72)");
+          glow.addColorStop(0.78, "rgba(104,183,216,0.42)");
+          glow.addColorStop(1, "rgba(116,200,232,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          for (let i = 0; i < 5; i++) {
+            const ringRadius = radius * (0.32 + i * 0.12);
+            const start = frameCount * (i % 2 === 0 ? 0.035 : -0.035) + i * 1.2;
+            ctx.beginPath();
+            ctx.ellipse(
+              cx,
+              cy,
+              ringRadius,
+              ringRadius * 0.72,
+              start * 0.3,
+              start,
+              start + 1.7,
+            );
+            ctx.strokeStyle = i % 2 === 0 ? "rgba(255,255,255,0.9)" : "rgba(118,210,242,0.85)";
+            ctx.lineWidth = Math.max(1.2, radius * 0.045);
+            ctx.stroke();
+          }
+
+          for (let i = 0; i < 7; i++) {
+            const angle = frameCount * 0.045 + (i / 7) * Math.PI * 2;
+            const orbitRadius = radius * (0.35 + (i % 3) * 0.16);
+            const flakeX = cx + Math.cos(angle) * orbitRadius;
+            const flakeY = cy + Math.sin(angle) * orbitRadius * 0.72;
+            ctx.fillStyle = "rgba(255,255,255,0.95)";
+            ctx.beginPath();
+            ctx.arc(flakeX, flakeY, Math.max(1, radius * 0.045), 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          if (core > 0) {
+            const coreRadius = Math.min(core, radius * 0.38);
+            ctx.fillStyle = "rgba(8,28,45,0.96)";
+            ctx.beginPath();
+            ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "rgba(191,244,255,0.95)";
+            ctx.lineWidth = Math.max(1.5, radius * 0.06);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = "rgba(255,255,255,0.85)";
+            ctx.beginPath();
+            ctx.arc(cx, cy, radius * 0.14, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        function drawWinterTownBackground(camX) {
+          const sky = ctx.createLinearGradient(0, 0, 0, 400);
+          sky.addColorStop(0, "#091421");
+          sky.addColorStop(0.58, "#27465c");
+          sky.addColorStop(1, "#9bb9c6");
+          ctx.fillStyle = sky;
+          ctx.fillRect(0, 0, 800, 400);
+
+          ctx.fillStyle = "rgba(227,244,255,0.82)";
+          ctx.beginPath();
+          ctx.arc(680 - ((camX * 0.025) % 850), 74, 25, 0, Math.PI * 2);
+          ctx.fill();
+
+          const hillOffset = (camX * 0.08) % 800;
+          for (let layer = 0; layer < 2; layer++) {
+            const baseY = layer === 0 ? 245 : 278;
+            ctx.fillStyle = layer === 0 ? "#57788b" : "#7e9eac";
+            ctx.beginPath();
+            ctx.moveTo(-800 - hillOffset, 340);
+            for (let i = -1; i <= 3; i++) {
+              const x = i * 400 - hillOffset;
+              ctx.quadraticCurveTo(x + 190, baseY - layer * 8, x + 400, 340);
+            }
+            ctx.lineTo(1200, 400);
+            ctx.lineTo(-800, 400);
+            ctx.closePath();
+            ctx.fill();
+          }
+
+          const townCameraX = camX * 0.2;
+          const firstTownIndex = Math.floor(townCameraX / 150) - 1;
+          for (let i = firstTownIndex; i < firstTownIndex + 8; i++) {
+            const variation = ((i % 3) + 3) % 3;
+            const x = i * 150 - townCameraX - 36;
+            const width = 112 + (i % 2 === 0 ? 0 : 12);
+            const height = 76 + variation * 16;
+            const baseY = 337;
+            const roofY = baseY - height;
+
+            ctx.fillStyle = i % 2 === 0 ? "#172c3c" : "#20394b";
+            ctx.fillRect(x, roofY, width, height);
+            ctx.fillStyle = "#132535";
+            ctx.beginPath();
+            ctx.moveTo(x - 9, roofY + 3);
+            ctx.lineTo(x + width * 0.5, roofY - 28);
+            ctx.lineTo(x + width + 9, roofY + 3);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = "#d9edf2";
+            ctx.lineWidth = 5;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(x - 7, roofY - 1);
+            ctx.lineTo(x + width * 0.5, roofY - 31);
+            ctx.lineTo(x + width + 7, roofY - 1);
+            ctx.stroke();
+            ctx.lineCap = "butt";
+
+            if (variation === 0) {
+              ctx.fillStyle = "#523c36";
+              ctx.fillRect(x + width - 25, roofY - 23, 12, 24);
+              ctx.fillStyle = "rgba(225,242,248,0.72)";
+              ctx.fillRect(x + width - 28, roofY - 25, 18, 4);
+              ctx.fillStyle = "rgba(255,214,139,0.18)";
+              ctx.beginPath();
+              ctx.arc(x + width - 19, roofY - 32 - Math.sin(frameCount * 0.035 + i) * 3, 10, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            for (let row = 0; row < 2; row++) {
+              for (let col = 0; col < 2; col++) {
+                const wx = x + 18 + col * 48;
+                const wy = roofY + 20 + row * 30;
+                ctx.fillStyle = (i + row + col) % 3 === 0
+                  ? "rgba(255,210,128,0.9)"
+                  : "rgba(190,221,235,0.72)";
+                ctx.fillRect(wx, wy, 16, 18);
+                ctx.fillStyle = "rgba(36,48,58,0.8)";
+                ctx.fillRect(wx + 7, wy, 2, 18);
+                ctx.fillRect(wx, wy + 8, 16, 2);
+              }
+            }
+
+            ctx.fillStyle = "#d8eaf0";
+            ctx.fillRect(x - 7, baseY - 2, width + 14, 5);
+          }
+
+          ctx.fillStyle = "#889da5";
+          ctx.fillRect(0, 337, 800, 22);
+          ctx.fillStyle = "#e8f2f4";
+          ctx.fillRect(0, 337, 800, 4);
+          ctx.fillStyle = "#c0cdd1";
+          ctx.fillRect(0, 354, 800, 5);
+          ctx.fillStyle = "#29343b";
+          ctx.fillRect(0, 359, 800, 41);
+          ctx.fillStyle = "rgba(220,237,240,0.42)";
+          ctx.fillRect(0, 360, 800, 2);
+          const roadMarkOffset = (camX * 0.62) % 120;
+          ctx.fillStyle = "rgba(239,225,172,0.78)";
+          for (let i = -1; i < 8; i++) {
+            ctx.fillRect(i * 120 - roadMarkOffset, 379, 48, 2);
+          }
+
+          const trafficColors = ["#bd5960", "#d9a64c", "#6398ad"];
+          const crashScreenX =
+            winterCrashWorldX === null
+              ? null
+              : winterCrashWorldX - camX * 0.56;
+          for (let i = 0; i < trafficColors.length; i++) {
+            const rightboundX =
+              ((i * 350 + frameCount * (0.72 + i * 0.08) - camX * 0.56) % 960 + 960) % 960 - 60;
+            const leftboundX =
+              ((i * 390 - frameCount * (0.62 + i * 0.07) - camX * 0.56) % 960 + 960) % 960 - 60;
+            if (crashScreenX === null || Math.abs(rightboundX - crashScreenX) > 60) {
+              drawWinterCar(rightboundX, 362, trafficColors[i], true);
+            }
+            if (crashScreenX === null || Math.abs(leftboundX - crashScreenX) > 60) {
+              drawWinterCar(leftboundX, 382, trafficColors[(i + 1) % trafficColors.length], false);
+            }
+          }
+          if (crashScreenX !== null) {
+            drawWinterCarCrash(crashScreenX);
+          }
+
+          const treeCameraX = camX * 0.46;
+          const firstTreeIndex = Math.floor(treeCameraX / 188) - 1;
+          for (let i = firstTreeIndex; i < firstTreeIndex + 7; i++) {
+            const x = i * 188 - treeCameraX + 92;
+            const top = 198 + (Math.abs(i) % 2) * 13;
+            ctx.fillStyle = "#493c34";
+            ctx.fillRect(x - 4, top + 64, 8, 337 - (top + 64));
+            for (let tier = 0; tier < 3; tier++) {
+              const tierY = top + tier * 24;
+              const halfWidth = 17 + tier * 10;
+              ctx.fillStyle = tier % 2 === 0 ? "#164638" : "#1c5848";
+              ctx.beginPath();
+              ctx.moveTo(x, tierY);
+              ctx.lineTo(x - halfWidth, tierY + 34);
+              ctx.lineTo(x + halfWidth, tierY + 34);
+              ctx.closePath();
+              ctx.fill();
+              ctx.strokeStyle = "rgba(222,242,247,0.9)";
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.moveTo(x, tierY + 4);
+              ctx.lineTo(x - halfWidth + 4, tierY + 32);
+              ctx.moveTo(x, tierY + 4);
+              ctx.lineTo(x + halfWidth - 4, tierY + 32);
+              ctx.stroke();
+            }
+          }
+
+          const lampCameraX = camX * 0.62;
+          const firstLampIndex = Math.floor(lampCameraX / 280) - 1;
+          for (let i = firstLampIndex; i < firstLampIndex + 5; i++) {
+            const x = i * 280 - lampCameraX + 45;
+            ctx.strokeStyle = "#263b49";
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(x, 334);
+            ctx.lineTo(x, 231);
+            ctx.lineTo(x + 15, 221);
+            ctx.stroke();
+            ctx.fillStyle = "rgba(255,207,125,0.14)";
+            ctx.beginPath();
+            ctx.arc(x + 16, 226, 22, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#ffd98e";
+            ctx.fillRect(x + 11, 219, 10, 13);
+            ctx.fillStyle = "#e7f2ef";
+            ctx.fillRect(x + 8, 216, 16, 3);
+          }
+        }
+
+        const SANTA_WORKSHOP_AREAS = [
+          {
+            id: "toyAssembly",
+            label: "TOY ASSEMBLY",
+            palette: {
+              wall: ["#55282a", "#7b3d34", "#3d2423"],
+              ceiling: "#382326",
+              beam: "#9c6240",
+              floor: "#6e422b",
+              floorTop: "#b47b48",
+              floorLine: "#4a3027",
+            },
+          },
+          {
+            id: "santaOffice",
+            label: "SANTA'S OFFICE",
+            palette: {
+              wall: ["#26344f", "#455978", "#202b43"],
+              ceiling: "#1c263d",
+              beam: "#788ba6",
+              floor: "#302d43",
+              floorTop: "#777196",
+              floorLine: "#48445d",
+            },
+          },
+          {
+            id: "reindeerPens",
+            label: "REINDEER PENS",
+            palette: {
+              wall: ["#72553c", "#987249", "#5f4834"],
+              ceiling: "#56412f",
+              beam: "#765538",
+              floor: "#594431",
+              floorTop: "#b8945e",
+              floorLine: "#806440",
+            },
+          },
+          {
+            id: "northPole",
+            label: "OUTSIDE THE NORTH POLE",
+            palette: {
+              wall: ["#102e52", "#4e83a1", "#d9eff5"],
+              ceiling: "#193c5b",
+              beam: "#aacdd9",
+              floor: "#dceef4",
+              floorTop: "#b4d5e0",
+              floorLine: "#fff",
+            },
+          },
+          {
+            id: "giftWrapping",
+            label: "GIFT WRAPPING",
+            palette: {
+              wall: ["#1e3d4b", "#336171", "#193342"],
+              ceiling: "#182e3c",
+              beam: "#3e6971",
+              floor: "#3c354e",
+              floorTop: "#766583",
+              floorLine: "#514762",
+            },
+          },
+          {
+            id: "candyKitchen",
+            label: "CANDY KITCHEN",
+            palette: {
+              wall: ["#5d4031", "#8b6042", "#4a3028"],
+              ceiling: "#50372c",
+              beam: "#916744",
+              floor: "#674d36",
+              floorTop: "#c08b4f",
+              floorLine: "#72563b",
+            },
+          },
+          {
+            id: "sleighHangar",
+            label: "SLEIGH HANGAR",
+            palette: {
+              wall: ["#263847", "#486276", "#273744"],
+              ceiling: "#1f2c38",
+              beam: "#728893",
+              floor: "#34434c",
+              floorTop: "#88979a",
+              floorLine: "#43545d",
+            },
+          },
+        ];
+        const SANTA_WORKSHOP_ELF_TASK_OFFSETS = {
+          hammer: 0,
+          paint: 1.4,
+          wrap: 2.8,
+          load: 4.2,
+          write: 0.7,
+          feed: 3.5,
+          carry: 2.1,
+        };
+        let santaWorkshopAreaId = "toyAssembly";
+        let santaWorkshopAreasByLevel = new Map([[1, "toyAssembly"]]);
+
+        function resetSantaWorkshopArea() {
+          santaWorkshopAreaId = "toyAssembly";
+          santaWorkshopAreasByLevel = new Map([
+            [currentLevel, santaWorkshopAreaId],
+          ]);
+        }
+
+        function getSantaWorkshopArea() {
+          let areaId = santaWorkshopAreasByLevel.get(currentLevel);
+          if (!areaId) {
+            const previousAreaId =
+              santaWorkshopAreasByLevel.get(currentLevel - 1) ||
+              santaWorkshopAreaId;
+            const choices = SANTA_WORKSHOP_AREAS.filter(
+              (area) => area.id !== previousAreaId,
+            );
+            const nextArea =
+              choices[Math.floor(Math.random() * choices.length)];
+            areaId = nextArea.id;
+            santaWorkshopAreasByLevel.set(currentLevel, areaId);
+          }
+          santaWorkshopAreaId = areaId;
+          return (
+            SANTA_WORKSHOP_AREAS.find(
+              (area) => area.id === areaId,
+            ) || SANTA_WORKSHOP_AREAS[0]
+          );
+        }
+
+        function drawSantaWorkshopElf(
+          centerX,
+          floorY,
+          task,
+          animationOffset = 0,
+          walking = false,
+          facing = 1,
+          carriedItem = "papers",
+        ) {
+          const cycle =
+            frameCount * 0.08 +
+            animationOffset +
+            (SANTA_WORKSHOP_ELF_TASK_OFFSETS[task] || 0);
+          const reach = Math.sin(cycle) * 2;
+          const step = walking ? Math.sin(cycle) * 2.5 : 0;
+          ctx.save();
+          if (facing < 0) {
+            ctx.translate(centerX, 0);
+            ctx.scale(-1, 1);
+            ctx.translate(-centerX, 0);
+          }
+          ctx.lineCap = "round";
+
+          ctx.fillStyle = "#39251e";
+          ctx.fillRect(
+            centerX - 8 + step,
+            floorY - 5 - Math.max(0, step),
+            7,
+            5,
+          );
+          ctx.fillRect(
+            centerX + 2 - step,
+            floorY - 5 - Math.max(0, -step),
+            7,
+            5,
+          );
+          ctx.fillStyle = "#28734b";
+          ctx.fillRect(centerX - 8, floorY - 18, 16, 14);
+          ctx.fillStyle = "#c7353e";
+          ctx.fillRect(centerX - 8, floorY - 8, 16, 3);
+          ctx.fillStyle = "#f4c85f";
+          ctx.fillRect(centerX - 1, floorY - 9, 3, 5);
+
+          ctx.fillStyle = "#edbd91";
+          ctx.beginPath();
+          ctx.arc(centerX, floorY - 27, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(centerX - 7, floorY - 28);
+          ctx.lineTo(centerX - 13, floorY - 31);
+          ctx.lineTo(centerX - 8, floorY - 24);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(centerX + 7, floorY - 28);
+          ctx.lineTo(centerX + 13, floorY - 31);
+          ctx.lineTo(centerX + 8, floorY - 24);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = "#237a4c";
+          ctx.beginPath();
+          ctx.moveTo(centerX - 9, floorY - 32);
+          ctx.lineTo(centerX - 5, floorY - 43);
+          ctx.lineTo(centerX + 2, floorY - 35);
+          ctx.lineTo(centerX + 10, floorY - 39);
+          ctx.lineTo(centerX + 8, floorY - 30);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = "#d54049";
+          ctx.fillRect(centerX - 9, floorY - 33, 18, 3);
+          ctx.fillStyle = "#fff3dc";
+          ctx.beginPath();
+          ctx.arc(centerX + 10, floorY - 39, 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#3b2925";
+          ctx.fillRect(centerX - 3, floorY - 28, 1.5, 2);
+          ctx.fillRect(centerX + 3, floorY - 28, 1.5, 2);
+
+          ctx.strokeStyle = "#edbd91";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          if (task === "carry") {
+            ctx.moveTo(centerX - 7, floorY - 15);
+            ctx.lineTo(centerX + 11, floorY - 12 + reach);
+            ctx.moveTo(centerX + 7, floorY - 15);
+            ctx.lineTo(centerX + 20, floorY - 12 + reach);
+          } else {
+            ctx.moveTo(centerX - 7, floorY - 15);
+            ctx.lineTo(centerX - 14, floorY - 9 + reach);
+            ctx.moveTo(centerX + 7, floorY - 15);
+            ctx.lineTo(
+              centerX + (task === "paint" ? 15 : 12),
+              floorY - 10 + (task === "wrap" ? -reach : reach),
+            );
+          }
+          ctx.stroke();
+          if (task === "carry") {
+            drawSantaWorkshopCarriedProp(
+              centerX + 8,
+              floorY - 27 + reach,
+              carriedItem,
+            );
+          } else if (task === "paint") {
+            ctx.strokeStyle = "#8b5a2b";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(centerX + 14, floorY - 11 + reach);
+            ctx.lineTo(centerX + 21, floorY - 25 + reach);
+            ctx.stroke();
+            ctx.fillStyle = "#f15c58";
+            ctx.fillRect(centerX + 19, floorY - 27 + reach, 4, 5);
+          } else if (task === "hammer") {
+            ctx.fillStyle = "#f3ca69";
+            ctx.fillRect(centerX + 9, floorY - 20 + reach, 8, 4);
+            ctx.fillStyle = "#78523a";
+            ctx.fillRect(centerX + 12, floorY - 19 + reach, 2, 9);
+          } else if (task === "write") {
+            ctx.fillStyle = "#704c35";
+            ctx.fillRect(centerX + 9, floorY - 24 + reach, 11, 14);
+            ctx.fillStyle = "#fff1cc";
+            ctx.fillRect(centerX + 11, floorY - 22 + reach, 7, 9);
+            ctx.strokeStyle = "#c43a45";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(centerX + 12, floorY - 19 + reach);
+            ctx.lineTo(centerX + 17, floorY - 19 + reach);
+            ctx.moveTo(centerX + 12, floorY - 16 + reach);
+            ctx.lineTo(centerX + 16, floorY - 16 + reach);
+            ctx.stroke();
+          } else if (task === "feed") {
+            ctx.fillStyle = "#f28a36";
+            ctx.beginPath();
+            ctx.moveTo(centerX + 12, floorY - 16 + reach);
+            ctx.lineTo(centerX + 24, floorY - 19 + reach);
+            ctx.lineTo(centerX + 13, floorY - 12 + reach);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "#438b48";
+            ctx.fillRect(centerX + 11, floorY - 20 + reach, 4, 3);
+          }
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopCarriedProp(x, y, item) {
+          ctx.save();
+          if (item === "toy") {
+            ctx.fillStyle = "#cf3943";
+            ctx.fillRect(x + 1, y + 5, 20, 9);
+            ctx.fillStyle = "#3b9760";
+            ctx.fillRect(x + 5, y + 1, 10, 5);
+            ctx.fillStyle = "#f4cf67";
+            ctx.fillRect(x + 8, y + 3, 3, 3);
+            ctx.fillStyle = "#48352b";
+            ctx.beginPath();
+            ctx.arc(x + 5, y + 15, 2.5, 0, Math.PI * 2);
+            ctx.arc(x + 17, y + 15, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (item === "papers") {
+            ctx.fillStyle = "#e9d8ae";
+            ctx.fillRect(x + 3, y + 3, 17, 12);
+            ctx.fillStyle = "#fff1ce";
+            ctx.fillRect(x + 1, y + 1, 17, 12);
+            ctx.strokeStyle = "#ad3d42";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 2, y + 7);
+            ctx.lineTo(x + 17, y + 7);
+            ctx.stroke();
+            ctx.fillStyle = "#35764b";
+            ctx.fillRect(x + 8, y + 1, 3, 12);
+          } else if (item === "feed") {
+            ctx.fillStyle = "#b88a52";
+            ctx.beginPath();
+            ctx.moveTo(x + 3, y + 5);
+            ctx.lineTo(x + 7, y + 2);
+            ctx.lineTo(x + 16, y + 2);
+            ctx.lineTo(x + 20, y + 5);
+            ctx.lineTo(x + 18, y + 15);
+            ctx.lineTo(x + 5, y + 15);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = "#e2c47f";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(x + 7, y + 3);
+            ctx.lineTo(x + 8, y + 15);
+            ctx.moveTo(x + 15, y + 3);
+            ctx.lineTo(x + 14, y + 15);
+            ctx.stroke();
+          } else if (item === "lantern") {
+            ctx.strokeStyle = "#513a2c";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(x + 10, y + 6, 6, Math.PI, 0);
+            ctx.stroke();
+            ctx.fillStyle = "#d9a64f";
+            ctx.fillRect(x + 4, y + 5, 12, 12);
+            ctx.fillStyle = "#fff0a5";
+            ctx.fillRect(x + 7, y + 8, 6, 6);
+            ctx.fillStyle = "#b64a3f";
+            ctx.fillRect(x + 2, y + 4, 16, 2);
+          } else if (item === "ribbons") {
+            ctx.fillStyle = "#d2454e";
+            ctx.fillRect(x + 1, y + 5, 20, 5);
+            ctx.fillStyle = "#4a9b69";
+            ctx.fillRect(x + 3, y + 1, 15, 5);
+            ctx.fillStyle = "#f0d47a";
+            ctx.beginPath();
+            ctx.arc(x + 6, y + 3.5, 2, 0, Math.PI * 2);
+            ctx.arc(x + 15, y + 7.5, 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (item === "cookies") {
+            ctx.fillStyle = "#8b6042";
+            ctx.fillRect(x + 1, y + 10, 21, 4);
+            ctx.fillStyle = "#d99b50";
+            for (let cookie = 0; cookie < 3; cookie++) {
+              ctx.beginPath();
+              ctx.arc(x + 6 + cookie * 6, y + 8, 3.5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.fillStyle = "#5b3928";
+            ctx.fillRect(x + 5, y + 7, 1.5, 1.5);
+            ctx.fillRect(x + 12, y + 8, 1.5, 1.5);
+            ctx.fillRect(x + 17, y + 6, 1.5, 1.5);
+          } else {
+            ctx.fillStyle = "#72523a";
+            ctx.fillRect(x + 1, y + 7, 20, 8);
+            ctx.fillStyle = "#c7a46d";
+            ctx.fillRect(x + 3, y + 5, 16, 3);
+            ctx.strokeStyle = "#e1c98d";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 7, y + 6);
+            ctx.lineTo(x + 13, y + 1);
+            ctx.lineTo(x + 17, y + 5);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopWalkingElf(
+          anchorX,
+          floorY,
+          phase = 0,
+          carriedItem = "papers",
+        ) {
+          const walkPhase = frameCount * 0.025 + phase;
+          const centerX = anchorX + Math.sin(walkPhase) * 72;
+          const facing = Math.cos(walkPhase) >= 0 ? 1 : -1;
+          drawSantaWorkshopElf(
+            centerX,
+            floorY,
+            "carry",
+            phase,
+            true,
+            facing,
+            carriedItem,
+          );
+        }
+
+        function drawWorkshopReindeer(x, y, scale = 1, frame = 0) {
+          ctx.save();
+          ctx.translate(x, y + Math.sin(frame * 0.06) * 1.5);
+          ctx.scale(scale, scale);
+          ctx.fillStyle = "#704a35";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 23, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#8c6040";
+          ctx.beginPath();
+          ctx.ellipse(19, -12, 8, 11, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(25, -19, 7, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#cf514b";
+          ctx.beginPath();
+          ctx.arc(31, -18, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#e5d0a6";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(20, -25);
+          ctx.lineTo(16, -33);
+          ctx.lineTo(12, -36);
+          ctx.moveTo(18, -28);
+          ctx.lineTo(24, -34);
+          ctx.lineTo(27, -38);
+          ctx.stroke();
+          ctx.strokeStyle = "#513a2c";
+          ctx.lineWidth = 3;
+          for (const legX of [-14, -4, 10, 17]) {
+            ctx.beginPath();
+            ctx.moveTo(legX, 7);
+            ctx.lineTo(legX + (frame % 2 ? 1 : -1), 18);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopStation(x, area, simpleMode) {
+          ctx.save();
+          ctx.fillStyle = "rgba(49,24,24,0.88)";
+          ctx.fillRect(x + 170, 61, 540, 30);
+          ctx.strokeStyle = "#d7ad62";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 170, 61, 540, 30);
+          ctx.fillStyle = "#ffe2a0";
+          ctx.font = "bold 15px Courier New";
+          ctx.textAlign = "center";
+          ctx.fillText(area.label, x + 440, 81);
+
+          ctx.save();
+          ctx.globalAlpha *= simpleMode ? 0.34 : 0.52;
+          ctx.translate(x + 440, 335);
+          ctx.scale(0.72, 0.72);
+          ctx.translate(-x - 440, -335);
+
+          if (!simpleMode && area.id === "toyAssembly") {
+            ctx.fillStyle = "#704c35";
+            ctx.fillRect(x + 85, 125, 165, 12);
+            ctx.fillRect(x + 650, 125, 165, 12);
+            for (let shelfX = 0; shelfX < 3; shelfX++) {
+              const sx = x + 105 + shelfX * 55;
+              ctx.fillStyle = ["#d3434c", "#e7b64f", "#3f9c68"][shelfX];
+              ctx.fillRect(sx, 101, 28, 23);
+              ctx.fillStyle = "#f3dbad";
+              ctx.fillRect(sx + 4, 106, 20, 3);
+            }
+            for (let shelfX = 0; shelfX < 3; shelfX++) {
+              const sx = x + 685 + shelfX * 38;
+              ctx.fillStyle = ["#3f9c68", "#d3434c", "#e7b64f"][shelfX];
+              ctx.fillRect(sx, 101, 25, 23);
+            }
+          }
+
+          if (area.id === "toyAssembly") {
+            ctx.fillStyle = "#81502e";
+            ctx.fillRect(x + 155, 271, 610, 14);
+            ctx.fillStyle = "#d4a467";
+            ctx.fillRect(x + 155, 268, 610, 5);
+            ctx.fillStyle = "#684027";
+            ctx.fillRect(x + 180, 285, 12, 55);
+            ctx.fillRect(x + 725, 285, 12, 55);
+            drawSantaWorkshopElf(x + 235, 268, "hammer");
+            drawSantaWorkshopElf(x + 335, 268, "paint");
+            drawSantaWorkshopElf(x + 425, 268, "hammer");
+            drawSantaWorkshopElf(x + 610, 268, "wrap");
+            drawSantaWorkshopElf(x + 710, 268, "paint");
+            drawWorkshopToySeeker(x + 510, 244, 44, 26, 0);
+            drawSantaWorkshopGiftBox(x + 600, 248, 38, 22);
+            drawSantaWorkshopWalkingElf(x + 500, 340, 0, "toy");
+            drawSantaWorkshopWalkingElf(x + 650, 340, Math.PI / 2, "toy");
+            drawSantaWorkshopWalkingElf(x + 790, 340, Math.PI, "toy");
+          } else if (area.id === "santaOffice") {
+            ctx.fillStyle = "#593b2d";
+            ctx.fillRect(x + 120, 115, 145, 225);
+            ctx.fillStyle = "#b8874e";
+            for (let shelf = 0; shelf < 3; shelf++) {
+              const sy = 143 + shelf * 37;
+              ctx.fillRect(x + 128, sy, 129, 5);
+              for (let book = 0; book < 7; book++) {
+                ctx.fillStyle = ["#bd4244", "#39795a", "#e0b759"][book % 3];
+                ctx.fillRect(x + 134 + book * 17, sy - 17, 11, 17);
+              }
+              ctx.fillStyle = "#b8874e";
+            }
+            ctx.fillStyle = "#7a4c32";
+            ctx.fillRect(x + 280, 280, 460, 16);
+            ctx.fillStyle = "#d6ad70";
+            ctx.fillRect(x + 265, 274, 490, 8);
+            ctx.fillStyle = "#4c3028";
+            for (const legX of [285, 410, 590, 730]) {
+              ctx.fillRect(x + legX, 296, 12, 44);
+            }
+            ctx.fillStyle = "#c63b43";
+            ctx.fillRect(x + 423, 248, 124, 26);
+            ctx.fillRect(x + 438, 268, 94, 8);
+            ctx.fillStyle = "#f5dfb5";
+            ctx.fillRect(x + 444, 254, 44, 3);
+            drawSantaWorkshopElf(x + 300, 274, "write");
+            drawSantaWorkshopElf(x + 390, 274, "write");
+            drawSantaWorkshopElf(x + 575, 274, "write");
+            drawSantaWorkshopElf(x + 700, 274, "wrap");
+            drawSantaWorkshopWalkingElf(x + 370, 340, 0, "papers");
+            drawSantaWorkshopWalkingElf(x + 520, 340, Math.PI / 2, "papers");
+            drawSantaWorkshopWalkingElf(x + 650, 340, Math.PI, "papers");
+            drawSantaWorkshopWalkingElf(x + 790, 340, Math.PI * 1.5, "papers");
+            ctx.fillStyle = "#ffe2a0";
+            ctx.font = "bold 12px Courier New";
+            ctx.fillText("NICE LIST", x + 190, 107);
+          } else if (area.id === "reindeerPens") {
+            ctx.fillStyle = "#4d382b";
+            ctx.fillRect(x + 75, 265, 810, 8);
+            ctx.fillRect(x + 75, 321, 810, 8);
+            for (let post = 0; post < 10; post++) {
+              ctx.fillRect(x + 85 + post * 86, 255, 9, 85);
+            }
+            ctx.fillStyle = "#8b6744";
+            ctx.fillRect(x + 82, 301, 795, 17);
+            drawWorkshopReindeer(x + 235, 318, 0.9, frameCount);
+            drawWorkshopReindeer(x + 470, 320, 1, frameCount + 40);
+            drawWorkshopReindeer(x + 720, 318, 0.82, frameCount + 80);
+            ctx.fillStyle = "#a97743";
+            ctx.fillRect(x + 135, 320, 125, 20);
+            ctx.fillStyle = "#dfc66e";
+            ctx.fillRect(x + 143, 313, 109, 8);
+            drawSantaWorkshopElf(x + 305, 336, "feed");
+            drawSantaWorkshopElf(x + 555, 336, "feed");
+            drawSantaWorkshopElf(x + 825, 336, "wrap");
+            drawSantaWorkshopWalkingElf(x + 430, 340, Math.PI / 2, "feed");
+            drawSantaWorkshopWalkingElf(x + 700, 340, 0, "feed");
+          } else if (area.id === "northPole") {
+            ctx.fillStyle = "#effaff";
+            ctx.beginPath();
+            ctx.moveTo(x + 60, 332);
+            ctx.quadraticCurveTo(x + 170, 270, x + 285, 332);
+            ctx.quadraticCurveTo(x + 405, 280, x + 520, 332);
+            ctx.quadraticCurveTo(x + 670, 270, x + 820, 332);
+            ctx.lineTo(x + 820, 350);
+            ctx.lineTo(x + 60, 350);
+            ctx.closePath();
+            ctx.fill();
+            for (let tree = 0; tree < 5; tree++) {
+              const tx = x + 120 + tree * 155;
+              const treeH = 48 + (tree % 2) * 14;
+              ctx.fillStyle = "#345443";
+              ctx.beginPath();
+              ctx.moveTo(tx, 330 - treeH);
+              ctx.lineTo(tx - 24, 330);
+              ctx.lineTo(tx + 24, 330);
+              ctx.closePath();
+              ctx.fill();
+              ctx.fillStyle = "#dceef2";
+              ctx.fillRect(tx - 2, 325 - treeH, 4, 4);
+            }
+            drawSantaWorkshopElf(x + 255, 340, "wrap");
+            drawSantaWorkshopElf(x + 425, 340, "paint");
+            drawSantaWorkshopElf(x + 605, 340, "hammer");
+            drawSantaWorkshopElf(x + 760, 340, "wrap");
+            drawSantaWorkshopGiftBox(x + 490, 310, 25, 25);
+            drawSantaWorkshopWalkingElf(x + 350, 340, 0, "lantern");
+            drawSantaWorkshopWalkingElf(x + 500, 340, Math.PI / 2, "lantern");
+            drawSantaWorkshopWalkingElf(x + 670, 340, Math.PI, "lantern");
+          } else if (area.id === "giftWrapping") {
+            ctx.fillStyle = "#75482f";
+            ctx.fillRect(x + 90, 297, 780, 18);
+            ctx.fillStyle = "#efc66c";
+            ctx.fillRect(x + 90, 291, 780, 6);
+            ctx.fillStyle = "#4b3329";
+            ctx.fillRect(x + 120, 315, 12, 25);
+            ctx.fillRect(x + 820, 315, 12, 25);
+            for (let box = 0; box < 5; box++) {
+              drawSantaWorkshopGiftBox(
+                x + 175 + box * 125,
+                264 - (box % 2) * 8,
+                34,
+                27,
+              );
+            }
+            drawSantaWorkshopElf(x + 145, 291, "wrap");
+            drawSantaWorkshopElf(x + 315, 291, "paint");
+            drawSantaWorkshopElf(x + 490, 291, "wrap");
+            drawSantaWorkshopElf(x + 665, 291, "write");
+            drawSantaWorkshopElf(x + 835, 291, "wrap");
+            drawSantaWorkshopWalkingElf(x + 390, 340, 0, "ribbons");
+            drawSantaWorkshopWalkingElf(x + 540, 340, Math.PI / 2, "ribbons");
+            drawSantaWorkshopWalkingElf(x + 690, 340, Math.PI, "ribbons");
+          } else if (area.id === "candyKitchen") {
+            for (let oven = 0; oven < 3; oven++) {
+              const ox = x + 140 + oven * 245;
+              ctx.fillStyle = "#4b3b38";
+              ctx.fillRect(ox, 180, 180, 160);
+              ctx.fillStyle = "#c38452";
+              ctx.fillRect(ox + 10, 190, 160, 12);
+              ctx.fillStyle = "#26252b";
+              ctx.fillRect(ox + 24, 225, 132, 76);
+              ctx.fillStyle = "rgba(255,163,72,0.45)";
+              ctx.fillRect(ox + 30, 231, 120, 64);
+              ctx.fillStyle = "#d8a664";
+              ctx.fillRect(ox + 6, 316, 168, 9);
+              ctx.fillStyle = "#fff0d2";
+              ctx.font = "bold 9px Courier New";
+              ctx.fillText("OVEN " + (oven + 1), ox + 90, 216);
+            }
+            ctx.fillStyle = "#9b6940";
+            ctx.fillRect(x + 80, 286, 790, 12);
+            ctx.fillStyle = "#f1d190";
+            ctx.fillRect(x + 80, 281, 790, 5);
+            ctx.fillStyle = "#5c3d2c";
+            for (const supportX of [x + 125, x + 330, x + 535, x + 740, x + 835]) {
+              ctx.fillRect(supportX, 298, 12, 42);
+            }
+            drawSantaWorkshopElf(x + 115, 281, "paint");
+            drawSantaWorkshopElf(x + 330, 281, "wrap");
+            drawSantaWorkshopElf(x + 545, 281, "hammer");
+            drawSantaWorkshopElf(x + 760, 281, "write");
+            for (let cookie = 0; cookie < 9; cookie++) {
+              ctx.fillStyle = cookie % 2 ? "#c98a43" : "#e4bd70";
+              ctx.beginPath();
+              ctx.arc(x + 170 + cookie * 75, 274, 5, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            drawSantaWorkshopWalkingElf(x + 450, 340, 0, "cookies");
+            drawSantaWorkshopWalkingElf(x + 830, 340, Math.PI / 2, "cookies");
+          } else {
+            ctx.fillStyle = "#45312b";
+            ctx.beginPath();
+            ctx.moveTo(x + 235, 286);
+            ctx.lineTo(x + 285, 249);
+            ctx.lineTo(x + 640, 249);
+            ctx.lineTo(x + 692, 286);
+            ctx.lineTo(x + 660, 310);
+            ctx.lineTo(x + 276, 310);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = "#d7ad62";
+            ctx.lineWidth = 4;
+            ctx.stroke();
+            ctx.strokeStyle = "#bfa06d";
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            for (const supportX of [x + 315, x + 405, x + 535, x + 635]) {
+              ctx.moveTo(supportX, 307);
+              ctx.lineTo(supportX, 340);
+            }
+            ctx.stroke();
+            ctx.strokeStyle = "#4b342e";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(x + 250, 338);
+            ctx.lineTo(x + 680, 338);
+            ctx.stroke();
+            ctx.fillStyle = "#d9434e";
+            ctx.fillRect(x + 306, 263, 285, 5);
+            ctx.fillStyle = "#efd18b";
+            ctx.fillRect(x + 347, 273, 28, 18);
+            ctx.fillRect(x + 402, 266, 34, 24);
+            ctx.fillRect(x + 465, 274, 30, 17);
+            ctx.fillStyle = "#704c35";
+            ctx.fillRect(x + 160, 310, 44, 28);
+            ctx.fillRect(x + 740, 306, 48, 32);
+            drawSantaWorkshopElf(x + 280, 286, "load");
+            drawSantaWorkshopElf(x + 410, 286, "hammer");
+            drawSantaWorkshopElf(x + 540, 286, "load");
+            drawSantaWorkshopElf(x + 645, 292, "load");
+            drawSantaWorkshopWalkingElf(x + 360, 340, 0, "tools");
+            drawSantaWorkshopWalkingElf(x + 530, 340, Math.PI / 2, "tools");
+            drawSantaWorkshopWalkingElf(x + 690, 340, Math.PI, "tools");
+          }
+          ctx.restore();
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopBackground(camX, simpleMode = false) {
+          const stationWidth = 960;
+          const loopWidth = stationWidth * 4;
+          const area = getSantaWorkshopArea();
+          const isOutside = area.id === "northPole";
+          const isReindeerPens = area.id === "reindeerPens";
+          const progress = Math.max(
+            0,
+            (Math.max(1, currentLevel) - 1) * stationWidth + camX,
+          );
+          const loopProgress = ((progress % loopWidth) + loopWidth) % loopWidth;
+          const stationOffset = loopProgress % stationWidth;
+          const wall = ctx.createLinearGradient(0, 0, 0, 400);
+          wall.addColorStop(0, area.palette.wall[0]);
+          wall.addColorStop(isOutside ? 0.6 : 0.58, area.palette.wall[1]);
+          wall.addColorStop(1, area.palette.wall[2]);
+          ctx.fillStyle = wall;
+          ctx.fillRect(0, 0, 800, 400);
+
+          if (!isOutside && !isReindeerPens) {
+            ctx.fillStyle = area.palette.ceiling;
+            ctx.fillRect(0, 0, 800, 48);
+            ctx.fillStyle = area.palette.beam;
+            const beamOffset = (progress * 0.16) % 170;
+            for (let beamX = -beamOffset - 170; beamX < 850; beamX += 170) {
+              ctx.fillRect(beamX, 0, 12, 54);
+            }
+          }
+
+          if (!isOutside && !isReindeerPens) {
+            const windowOffset = (progress * 0.1) % 280;
+            for (let windowX = -windowOffset - 280; windowX < 900; windowX += 280) {
+              ctx.fillStyle = "#193b50";
+              ctx.fillRect(windowX + 24, 77, 208, 112);
+              const night = ctx.createLinearGradient(0, 77, 0, 189);
+              night.addColorStop(0, "#244b66");
+              night.addColorStop(1, "#a9d8e6");
+              ctx.fillStyle = night;
+              ctx.fillRect(windowX + 29, 82, 198, 102);
+              ctx.fillStyle = "rgba(255,255,255,0.86)";
+              for (let flake = 0; flake < 8; flake++) {
+                const fx = windowX + 38 + ((flake * 37 + frameCount * (0.25 + (flake % 3) * 0.08)) % 180);
+                const fy = 91 + ((flake * 19 + frameCount * 0.45) % 82);
+                ctx.fillRect(fx, fy, flake % 3 === 0 ? 3 : 2, 2);
+              }
+              ctx.fillStyle = "#5d432f";
+              ctx.fillRect(windowX + 24, 130, 208, 8);
+              ctx.fillRect(windowX + 125, 77, 6, 112);
+              ctx.fillStyle = "#d6b77c";
+              ctx.fillRect(windowX + 18, 71, 220, 7);
+              ctx.fillRect(windowX + 18, 188, 220, 7);
+            }
+          }
+
+          ctx.strokeStyle = "#214b39";
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(0, 57);
+          ctx.quadraticCurveTo(200, 99, 400, 57);
+          ctx.quadraticCurveTo(600, 15, 800, 57);
+          ctx.stroke();
+          const bulbColors = ["#e7424c", "#f4d15d", "#55c77c", "#7edcff"];
+          for (let bulb = 0; bulb < 16; bulb++) {
+            const bx = bulb * 54;
+            const by = 57 + Math.sin(bx / 800 * Math.PI * 2) * 21;
+            ctx.fillStyle = bulbColors[bulb % bulbColors.length];
+            ctx.shadowColor = ctx.fillStyle;
+            ctx.shadowBlur = simpleMode ? 2 : 8;
+            ctx.beginPath();
+            ctx.arc(bx, by + 7, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.shadowBlur = 0;
+
+          if (isOutside) {
+            ctx.fillStyle = area.palette.floor;
+            ctx.fillRect(0, 335, 800, 65);
+            ctx.fillStyle = area.palette.floorLine;
+            for (let flake = 0; flake < 45; flake++) {
+              const fx = (flake * 83 + frameCount * (0.15 + (flake % 4) * 0.08)) % 800;
+              const fy = (flake * 47 + frameCount * 0.35) % 325;
+              ctx.fillRect(fx, fy, flake % 3 === 0 ? 3 : 2, 2);
+            }
+            ctx.fillStyle = area.palette.floorTop;
+            ctx.fillRect(0, 335, 800, 5);
+          } else {
+            ctx.fillStyle = area.palette.floor;
+            ctx.fillRect(0, 335, 800, 65);
+            ctx.fillStyle = area.palette.floorTop;
+            ctx.fillRect(0, 335, 800, 8);
+            ctx.fillStyle = area.palette.floorLine;
+            const floorOffset = (progress * 0.55) % 90;
+            for (let floorX = -floorOffset; floorX < 800; floorX += 90) {
+              ctx.fillRect(floorX, 344, 2, 56);
+            }
+            if (!isReindeerPens) {
+              ctx.fillStyle = "#c43e49";
+              ctx.fillRect(0, 329, 800, 5);
+              ctx.fillStyle = "#e7bd66";
+              for (let stripeX = -40 - floorOffset; stripeX < 840; stripeX += 42) {
+                ctx.fillRect(stripeX, 329, 21, 5);
+              }
+            }
+          }
+
+          for (let tile = -1; tile <= 1; tile++) {
+            const tileX = tile * stationWidth - stationOffset;
+            drawSantaWorkshopStation(tileX, area, simpleMode);
+          }
+        }
+
+        function drawSantaWorkshopPlatform(platform, camX, touched) {
+          const x = platform.x - camX;
+          const y = platform.y;
+          ctx.fillStyle = touched ? "#6840a0" : "#126b70";
+          ctx.fillRect(x, y, platform.w, platform.h);
+          ctx.fillStyle = "#ffe17a";
+          ctx.fillRect(x, y, platform.w, Math.min(5, platform.h));
+          ctx.strokeStyle = "#f4f0dc";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 0.5, y + 0.5, platform.w - 1, platform.h - 1);
+          for (let stripeX = 5; stripeX < platform.w - 5; stripeX += 28) {
+            ctx.fillStyle = Math.floor(stripeX / 28) % 2 ? "#70d69b" : "#ff6d68";
+            ctx.fillRect(x + stripeX, y + 7, 7, Math.max(2, platform.h - 8));
+          }
+        }
+
+        function drawSantaWorkshopDoor(x, y, w, h) {
+          const doorW = Math.max(52, w + 12);
+          const doorH = Math.max(66, h + 24);
+          const doorX = x + (w - doorW) / 2;
+          const doorY = y + h - doorH;
+          const archInset = 5;
+
+          ctx.save();
+          ctx.shadowBlur = 14;
+          ctx.shadowColor = "rgba(255,218,122,0.65)";
+          ctx.fillStyle = "#f0d99e";
+          ctx.beginPath();
+          ctx.moveTo(doorX, doorY + doorH);
+          ctx.lineTo(doorX, doorY + 18);
+          ctx.quadraticCurveTo(doorX, doorY, doorX + doorW / 2, doorY);
+          ctx.quadraticCurveTo(doorX + doorW, doorY, doorX + doorW, doorY + 18);
+          ctx.lineTo(doorX + doorW, doorY + doorH);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "#9a3e3d";
+          ctx.beginPath();
+          ctx.moveTo(doorX + archInset, doorY + doorH - 4);
+          ctx.lineTo(doorX + archInset, doorY + 19);
+          ctx.quadraticCurveTo(doorX + archInset, doorY + 5, doorX + doorW / 2, doorY + 5);
+          ctx.quadraticCurveTo(doorX + doorW - archInset, doorY + 5, doorX + doorW - archInset, doorY + 19);
+          ctx.lineTo(doorX + doorW - archInset, doorY + doorH - 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = "#b95449";
+          ctx.fillRect(doorX + 10, doorY + 29, doorW - 20, 2);
+          ctx.fillRect(doorX + 10, doorY + 48, doorW - 20, 2);
+          ctx.strokeStyle = "#713638";
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(doorX + 10, doorY + 31, doorW - 20, 15);
+          ctx.strokeRect(doorX + 10, doorY + 50, doorW - 20, 11);
+          ctx.fillStyle = "#ffe28a";
+          ctx.beginPath();
+          ctx.arc(doorX + doorW - 12, doorY + doorH * 0.67, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#28734b";
+          ctx.beginPath();
+          ctx.arc(doorX + doorW / 2, doorY + 21, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#d9434e";
+          ctx.beginPath();
+          ctx.arc(doorX + doorW / 2, doorY + 21, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#382326";
+          ctx.fillRect(doorX + 4, doorY - 12, doorW - 8, 10);
+          ctx.fillStyle = "#ffe7ad";
+          ctx.font = "bold 8px Courier New";
+          ctx.textAlign = "center";
+          ctx.fillText("NEXT AREA", doorX + doorW / 2, doorY - 4);
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopGiftBox(x, y, w, h, ghost = false) {
+          ctx.save();
+          if (ghost) ctx.globalAlpha *= 0.48;
+          ctx.fillStyle = ghost ? "#f5e9d8" : "#c93643";
+          ctx.fillRect(x, y, w, h);
+          ctx.fillStyle = ghost ? "#b9e8ff" : "#f2d16d";
+          ctx.fillRect(x + w * 0.42, y, Math.max(3, w * 0.16), h);
+          ctx.fillRect(x, y + h * 0.42, w, Math.max(3, h * 0.16));
+          ctx.strokeStyle = ghost ? "#e9fbff" : "#ffeab0";
+          ctx.lineWidth = Math.max(1, Math.min(2, w * 0.06));
+          ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+          ctx.beginPath();
+          ctx.ellipse(x + w * 0.38, y - 2, w * 0.18, h * 0.14, -0.5, 0, Math.PI * 2);
+          ctx.ellipse(x + w * 0.62, y - 2, w * 0.18, h * 0.14, 0.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopCandySpike(x, baseY, w, h, shape) {
+          if (w <= 0 || h <= 0) return;
+          const count = shape === "split" ? 2 : shape === "wide" ? 3 : 1;
+          const gap = count > 1 ? Math.max(2, w * 0.08) : 0;
+          const spikeW = (w - gap * (count - 1)) / count;
+          ctx.save();
+          for (let i = 0; i < count; i++) {
+            const sx = x + i * (spikeW + gap);
+            const spikeH = h * (count === 3 && i === 1 ? 1.12 : 1);
+            ctx.beginPath();
+            ctx.moveTo(sx, baseY);
+            ctx.lineTo(sx + spikeW * 0.5, baseY - spikeH);
+            ctx.lineTo(sx + spikeW, baseY);
+            ctx.closePath();
+            ctx.save();
+            ctx.clip();
+            ctx.fillStyle = "#ce3442";
+            ctx.fillRect(sx, baseY - spikeH, spikeW, spikeH);
+            ctx.strokeStyle = "#fff0cf";
+            ctx.lineWidth = Math.max(2, spikeW * 0.22);
+            for (let stripeY = baseY - spikeH; stripeY < baseY + spikeW; stripeY += Math.max(6, spikeW * 0.55)) {
+              ctx.beginPath();
+              ctx.moveTo(sx - spikeW, stripeY);
+              ctx.lineTo(sx + spikeW * 2, stripeY - spikeW * 1.3);
+              ctx.stroke();
+            }
+            ctx.restore();
+            ctx.strokeStyle = "#ffe9bd";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        function drawWorkshopToySeeker(x, y, w, h, rotation = 0) {
+          const bob = Math.sin(frameCount * 0.08) * 1.2;
+          ctx.save();
+          ctx.translate(x + w / 2, y + h / 2 + bob);
+          ctx.rotate(rotation * 0.025);
+          ctx.fillStyle = "#a72d38";
+          ctx.fillRect(-w * 0.42, -h * 0.3, w * 0.84, h * 0.72);
+          ctx.fillStyle = "#e0b95e";
+          ctx.fillRect(-w * 0.48, -h * 0.42, w * 0.96, Math.max(2, h * 0.16));
+          ctx.fillStyle = "#f8e6bf";
+          ctx.fillRect(-w * 0.24, -h * 0.08, Math.max(2, w * 0.16), Math.max(2, h * 0.16));
+          ctx.fillRect(w * 0.08, -h * 0.08, Math.max(2, w * 0.16), Math.max(2, h * 0.16));
+          ctx.fillStyle = "#29202a";
+          ctx.fillRect(-w * 0.18, -h * 0.04, Math.max(1, w * 0.06), Math.max(1, h * 0.1));
+          ctx.fillRect(w * 0.14, -h * 0.04, Math.max(1, w * 0.06), Math.max(1, h * 0.1));
+          ctx.strokeStyle = "#e0b95e";
+          ctx.lineWidth = Math.max(1, w * 0.06);
+          ctx.beginPath();
+          ctx.moveTo(0, -h * 0.3);
+          ctx.lineTo(0, -h * 0.52);
+          ctx.stroke();
+          ctx.fillStyle = "#55c77c";
+          ctx.beginPath();
+          ctx.arc(0, -h * 0.55, Math.max(1.5, w * 0.07), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopCandyWall(x, y, w, h) {
+          if (h <= 0) return;
+          ctx.save();
+          const syrup = ctx.createLinearGradient(x, y, x + w, y);
+          syrup.addColorStop(0, "#a72f38");
+          syrup.addColorStop(0.5, "#e65b47");
+          syrup.addColorStop(1, "#a72f38");
+          ctx.fillStyle = syrup;
+          ctx.fillRect(x, y, w, h);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x, y, w, h);
+          ctx.clip();
+          ctx.strokeStyle = "rgba(255,239,202,0.82)";
+          ctx.lineWidth = Math.max(5, Math.min(12, w * 0.28));
+          for (let stripe = -h; stripe < w + h; stripe += 30) {
+            ctx.beginPath();
+            ctx.moveTo(x + stripe, y + h);
+            ctx.lineTo(x + stripe + h, y);
+            ctx.stroke();
+          }
+          ctx.restore();
+          ctx.fillStyle = "#fff1d2";
+          ctx.beginPath();
+          ctx.moveTo(x, y + 4);
+          for (let wave = 0; wave <= w; wave += 12) {
+            ctx.lineTo(x + wave, y + 3 + Math.sin(wave * 0.25 + frameCount * 0.08) * 3);
+          }
+          ctx.lineTo(x + w, y);
+          ctx.lineTo(x, y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        function drawSantaWorkshopGravityWell(cx, cy, radius, core) {
+          ctx.save();
+          const glow = ctx.createRadialGradient(cx, cy, radius * 0.12, cx, cy, radius);
+          glow.addColorStop(0, "rgba(32,18,26,0.96)");
+          glow.addColorStop(0.5, "rgba(137,35,48,0.62)");
+          glow.addColorStop(1, "rgba(137,35,48,0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+          ctx.fill();
+          for (let ring = 0; ring < 3; ring++) {
+            ctx.beginPath();
+            ctx.ellipse(
+              cx,
+              cy,
+              radius * (0.38 + ring * 0.2),
+              radius * (0.24 + ring * 0.16),
+              frameCount * (ring % 2 ? -0.002 : 0.002),
+              frameCount * 0.025 + ring,
+              frameCount * 0.025 + ring + Math.PI * 1.35,
+            );
+            ctx.strokeStyle = ring % 2 ? "#f4d06e" : "#e3444d";
+            ctx.lineWidth = Math.max(2, radius * 0.035);
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#21151b";
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.max(7, radius * 0.16), 0, Math.PI * 2);
+          ctx.fill();
+          if (core > 0) {
+            ctx.fillStyle = "#d9b45c";
+            ctx.beginPath();
+            ctx.arc(cx, cy, core + Math.sin(frameCount / 5) * 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#38202b";
+            ctx.beginPath();
+            ctx.arc(cx, cy, Math.max(3, core * 0.42), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        function drawSantaHat(x, y, width) {
+          ctx.save();
+          ctx.fillStyle = "#d32f3d";
+          ctx.beginPath();
+          ctx.moveTo(x + 2, y + 3);
+          ctx.lineTo(x + width * 0.35, y - 5);
+          ctx.quadraticCurveTo(x + width * 0.7, y - 10, x + width - 2, y + 1);
+          ctx.lineTo(x + width - 1, y + 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = "#fff5e3";
+          ctx.fillRect(x + 1, y + 1, width - 2, 3);
+          ctx.beginPath();
+          ctx.arc(x + width - 2, y - 5, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        function triggerWinterCarCrash() {
+          if (currentTheme !== "winter" || winterCrashWorldX !== null) return;
+          winterCrashWorldX =
+            260 + Math.random() * 280 + (player.x - 150) * 0.56;
+          winterCrashAge = 0;
+          winterCrashCooldown = 900;
+        }
+
+        function clearWinterCarCrash() {
+          winterCrashWorldX = null;
+          winterCrashAge = 0;
+        }
+
+        function drawWinterCarCrash(screenX) {
+          const age = winterCrashAge;
+          const buildup = Math.min(1, age / winterCrashIgnitionFrames);
+          const burnProgress = Math.min(
+            1,
+            Math.max(0, (age - winterCrashIgnitionFrames) / winterCrashBurnFrames),
+          );
+          const opacity = 1 - burnProgress;
+          const smokeStrength =
+            age < winterCrashIgnitionFrames ? 0.35 + buildup * 0.65 : 1 - burnProgress * 0.4;
+          const smokePuffs = 3 + Math.floor(buildup * 5);
+
+          ctx.save();
+          for (let i = 0; i < smokePuffs; i++) {
+            const phase = (frameCount * (0.012 + buildup * 0.014) + i * 0.23) % 1;
+            const drift =
+              Math.sin(frameCount * 0.018 + i * 2.1) * (5 + buildup * 9) +
+              phase * (8 + buildup * 10);
+            const radius = (4 + buildup * 7 + (i % 3) * 2) * (0.65 + phase * 0.55);
+            ctx.globalAlpha = opacity * smokeStrength * (0.18 + (1 - phase) * 0.3);
+            ctx.fillStyle = "#56616a";
+            ctx.beginPath();
+            ctx.arc(
+              screenX - 17 + (i % 4) * 11 + drift,
+              366 - phase * (20 + smokeStrength * 34) - Math.floor(i / 4) * 5,
+              radius,
+              0,
+              Math.PI * 2,
+            );
+            ctx.fill();
+          }
+
+          const smallFireProgress = Math.max(
+            0,
+            Math.min(1, (buildup - 0.88) / 0.12),
+          );
+          const fireLevel =
+            age < winterCrashIgnitionFrames
+              ? smallFireProgress * 0.3
+              : Math.min(1, 0.72 + (age - winterCrashIgnitionFrames) / 90);
+          if (fireLevel > 0) {
+            for (let i = -1; i <= 1; i++) {
+              const flicker = 0.78 + Math.sin(frameCount * 0.19 + i * 2) * 0.22;
+              const flameHeight = (8 + fireLevel * 34) * flicker;
+              const flameWidth = 5 + fireLevel * 4;
+              const flameX = screenX + i * 9;
+              ctx.globalAlpha = opacity;
+              ctx.fillStyle = "#f4511e";
+              ctx.beginPath();
+              ctx.moveTo(flameX - flameWidth, 372);
+              ctx.quadraticCurveTo(
+                flameX - flameWidth * 0.8,
+                372 - flameHeight * 0.55,
+                flameX,
+                372 - flameHeight,
+              );
+              ctx.quadraticCurveTo(
+                flameX + flameWidth * 1.15,
+                372 - flameHeight * 0.48,
+                flameX + flameWidth,
+                372,
+              );
+              ctx.fill();
+              ctx.fillStyle = "#ffc247";
+              ctx.beginPath();
+              ctx.moveTo(flameX - flameWidth * 0.42, 372);
+              ctx.quadraticCurveTo(
+                flameX - flameWidth * 0.2,
+                372 - flameHeight * 0.35,
+                flameX,
+                372 - flameHeight * 0.65,
+              );
+              ctx.quadraticCurveTo(
+                flameX + flameWidth * 0.45,
+                372 - flameHeight * 0.28,
+                flameX + flameWidth * 0.42,
+                372,
+              );
+              ctx.fill();
+            }
+          }
+
+          const sparkProgress =
+            age < winterCrashIgnitionFrames
+              ? Math.max(0, Math.min(1, (age / winterCrashIgnitionFrames - 0.75) / 0.25))
+              : 1;
+          if (sparkProgress > 0) {
+            ctx.globalAlpha = opacity * sparkProgress;
+            ctx.strokeStyle = "#ffe17a";
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 6; i++) {
+              const angle = frameCount * 0.12 + (i / 6) * Math.PI * 2;
+              const innerRadius = 9 + (i % 3) * 3;
+              const outerRadius =
+                innerRadius + 4 + Math.sin(frameCount * 0.3 + i) * 4;
+              ctx.beginPath();
+              ctx.moveTo(
+                screenX + Math.cos(angle) * innerRadius,
+                372 + Math.sin(angle) * 7,
+              );
+              ctx.lineTo(
+                screenX + Math.cos(angle) * outerRadius,
+                372 + Math.sin(angle) * outerRadius,
+              );
+              ctx.stroke();
+            }
+          }
+
+          if (age >= winterCrashIgnitionFrames && age < winterCrashIgnitionFrames + 45) {
+            const burstProgress = (age - winterCrashIgnitionFrames) / 45;
+            ctx.globalAlpha = opacity * (1 - burstProgress) * 0.7;
+            ctx.strokeStyle = "#ff9c32";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(screenX, 372, 10 + burstProgress * 38, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.globalAlpha = opacity;
+          ctx.save();
+          ctx.translate(screenX, 379);
+          ctx.rotate(Math.PI);
+          drawWinterCar(-25, -15, "#9f3f48", false);
+          ctx.restore();
+          ctx.restore();
+        }
+
+        function drawWinterCar(x, y, color, facesLeft) {
+          ctx.save();
+          ctx.translate(x + (facesLeft ? 50 : 0), y);
+          if (facesLeft) ctx.scale(-1, 1);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(2, 13);
+          ctx.lineTo(3, 8);
+          ctx.quadraticCurveTo(4, 5, 9, 5);
+          ctx.lineTo(17, 5);
+          ctx.lineTo(23, 0);
+          ctx.lineTo(36, 0);
+          ctx.quadraticCurveTo(40, 0, 43, 6);
+          ctx.lineTo(48, 8);
+          ctx.quadraticCurveTo(50, 9, 50, 12);
+          ctx.lineTo(50, 14);
+          ctx.lineTo(2, 14);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = "#cde1e8";
+          ctx.beginPath();
+          ctx.moveTo(20, 5);
+          ctx.lineTo(25, 1.5);
+          ctx.lineTo(35, 1.5);
+          ctx.quadraticCurveTo(38, 1.5, 40, 5);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = "#19252d";
+          ctx.beginPath();
+          ctx.arc(13, 14, 4, 0, Math.PI * 2);
+          ctx.arc(40, 14, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#b8c5c9";
+          ctx.beginPath();
+          ctx.arc(13, 14, 1.8, 0, Math.PI * 2);
+          ctx.arc(40, 14, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffe6aa";
+          ctx.fillRect(47, 9, 2, 3);
+          ctx.fillStyle = "#f08c83";
+          ctx.fillRect(3, 9, 2, 3);
+          ctx.restore();
+        }
+
+        function drawWinterSnowfall() {
+          ctx.save();
+          for (let i = 0; i < 58; i++) {
+            const speed = 0.8 + (i % 5) * 0.28;
+            const x = ((i * 149 + frameCount * (0.32 + (i % 4) * 0.08)) % 840) - 20;
+            const y = (i * 71 + frameCount * speed) % 430 - 15;
+            const sway = Math.sin(frameCount * 0.018 + i * 1.7) * (2 + (i % 4));
+            const size = i % 7 === 0 ? 2.4 : 1.3 + (i % 3) * 0.45;
+            ctx.globalAlpha = 0.35 + (i % 5) * 0.11;
+            ctx.fillStyle = "#f4fbff";
+            ctx.beginPath();
+            ctx.arc(x + sway, y, size, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
         // Core world rendering in current theme
         function drawScene() {
           const t = themes[currentTheme];
@@ -4219,7 +7270,15 @@
               (Math.random() - 0.5) * shake,
             );
           const camX = player.x - 150;
-          if (simpleBackgroundMode) {
+          const backgroundScale =
+            getGravityWellTeleportLayerScale("background");
+          ctx.save();
+          ctx.translate(400, 200);
+          ctx.scale(backgroundScale, backgroundScale);
+          ctx.translate(-400, -200);
+          if (currentTheme === "santasworkshop") {
+            drawSantaWorkshopBackground(camX, simpleBackgroundMode);
+          } else if (simpleBackgroundMode) {
             drawSimpleThemeBackground(currentTheme, t, camX);
           } else if (t.aurora) {
             let s = Math.sin(frameCount / 100) * 20;
@@ -4238,6 +7297,8 @@
               ctx.fillStyle = t.bg;
               ctx.fillRect(0, 0, 800, 400);
             }
+          } else if (currentTheme === "winter") {
+            drawWinterTownBackground(camX);
           } else if (currentTheme === "sunny") {
             let g = ctx.createLinearGradient(0, 0, 0, 400);
             g.addColorStop(0, "#87CEEB");
@@ -5001,9 +8062,14 @@
             voidGlow.addColorStop(1, "rgba(165,86,245,0.3)");
             ctx.fillStyle = voidGlow;
             ctx.fillRect(0, 0, 800, 400);
+          } else if (currentTheme === "strawberry" || currentTheme === "blueberry") {
+            drawBerryThemeBackground(currentTheme, camX);
           } else {
             ctx.fillStyle = t.bg;
             ctx.fillRect(0, 0, 800, 400);
+          }
+          if (currentTheme === "winter") {
+            drawWinterSnowfall();
           }
           if (
             !simpleBackgroundMode &&
@@ -5286,6 +8352,13 @@
             ctx.fillRect(0, 370, 800, 30);
             ctx.globalAlpha = 1;
           }
+          ctx.restore();
+          const obstacleScale =
+            getGravityWellTeleportLayerScale("obstacles");
+          ctx.save();
+          ctx.translate(400, 200);
+          ctx.scale(obstacleScale, obstacleScale);
+          ctx.translate(-400, -200);
           if (speedRunMode && !speedRunGameOverMode) {
             const wallScreenX = speedRunGlitchWallX - camX;
             if (wallScreenX < canvas.width + 24 && wallScreenX + speedRunGlitchWallW > -24) {
@@ -5354,6 +8427,12 @@
 
           const wellFx = getWellFx(currentTheme);
           wells.forEach((w) => {
+            if (
+              gravityWellTeleportAnimation &&
+              gravityWellTeleportAnimation.well === w
+            ) {
+              return;
+            }
             const wellGlitch = getWallGlitchAmount(w.x - w.r, w.r * 2);
             const wellOffset = getObjectGlitchOffset(
               wellGlitch,
@@ -5363,7 +8442,11 @@
             ctx.translate(wellOffset.x, wellOffset.y);
             const cx = w.x - camX;
             const cy = w.y;
-            if (currentTheme === "classicrevamped") {
+            if (currentTheme === "winter") {
+              drawSnowyTownWhirlwind(cx, cy, w.r, w.core);
+            } else if (currentTheme === "santasworkshop") {
+              drawSantaWorkshopGravityWell(cx, cy, w.r, w.core);
+            } else if (currentTheme === "classicrevamped") {
               const ringPulse = 0.94 + Math.sin(frameCount * 0.06 + w.x * 0.01) * 0.06;
 
               // Soft floor shadow to anchor the well and sell depth.
@@ -5481,10 +8564,8 @@
             );
             ctx.restore();
           });
-          const activeShieldItems = customLevelActive
-            ? customLevelShieldItems
-            : (shieldItem ? [shieldItem] : []);
-          for (const s of activeShieldItems) {
+          const activePowerupItems = getActivePowerupItems();
+          for (const s of activePowerupItems) {
             if (!s || s.collected) continue;
             const shieldGlitch = getWallGlitchAmount(s.x, s.w);
             const shieldOffset = getObjectGlitchOffset(
@@ -5493,15 +8574,13 @@
             );
             ctx.save();
             ctx.translate(shieldOffset.x, shieldOffset.y);
-            if (currentTheme === "classicrevamped") {
-              drawClassicRevampedShieldPowerup(s.x - camX, s.y, s.w, s.h);
-            } else {
-              ctx.strokeStyle = "#0cf";
-              ctx.lineWidth = 3;
-              ctx.strokeRect(s.x - camX, s.y, 20, 20);
-              ctx.fillStyle = "rgba(0,200,255,0.5)";
-              ctx.fillRect(s.x - camX + 5, s.y + 5, 10, 10);
-            }
+            drawPowerupPickupIcon(
+              s.type || "shield",
+              s.x - camX,
+              s.y,
+              s.w,
+              s.h,
+            );
             drawWallGlitchOverlay(
               s.x - camX,
               s.y,
@@ -5637,31 +8716,35 @@
             (goal.x + goal.y + goal.w) * 0.01,
           );
           const goalTheme =
-            simpleBackgroundMode
-              ? "classic"
-              : currentTheme === "aprilfools"
-                ? [
-                    "classic",
-                    "sunny",
-                    "moony",
-                    "toybox",
-                    "deepsea",
-                    "magma",
-                    "cyber",
-                    "glitchworld",
-                    "easter",
-                    "stardust",
-                    "pirate",
-                    "jungle",
-                    "neonrailyard",
-                    "crystalcavern",
-                    "clockworkskyforge",
-                  ][Math.floor(frameCount / 8) % 15]
-                : currentTheme;
+            currentTheme === "santasworkshop"
+              ? currentTheme
+              : simpleBackgroundMode
+                ? "classic"
+                : currentTheme === "aprilfools"
+                  ? [
+                      "classic",
+                      "sunny",
+                      "moony",
+                      "toybox",
+                      "deepsea",
+                      "magma",
+                      "cyber",
+                      "glitchworld",
+                      "easter",
+                      "stardust",
+                      "pirate",
+                      "jungle",
+                      "neonrailyard",
+                      "crystalcavern",
+                      "clockworkskyforge",
+                    ][Math.floor(frameCount / 8) % 15]
+                  : currentTheme;
           ctx.save();
           ctx.translate(goalOffset.x, goalOffset.y);
           ctx.save();
-          if (goalTheme === "sunny") {
+          if (goalTheme === "santasworkshop") {
+            drawSantaWorkshopDoor(gx, gy, gw, gh);
+          } else if (goalTheme === "sunny") {
             ctx.fillStyle = "#ffeb3b";
             ctx.shadowBlur = 12;
             ctx.shadowColor = "#fff05a";
@@ -6003,6 +9086,68 @@
             ctx.arc(0, gh * 0.02, 2.2, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
+          } else if (goalTheme === "strawberry") {
+            const theme = themes.strawberry;
+            const pulse = 0.9 + Math.sin(frameCount * 0.08) * 0.1;
+            ctx.save();
+            ctx.translate(gx + gw / 2, gy + gh / 2);
+            ctx.scale(pulse, pulse);
+            ctx.shadowBlur = 18;
+            ctx.shadowColor = theme.goal;
+            ctx.fillStyle = theme.player;
+            ctx.beginPath();
+            ctx.moveTo(0, gh * 0.46);
+            ctx.bezierCurveTo(-gw * 0.58, gh * 0.05, -gw * 0.5, -gh * 0.48, 0, -gh * 0.32);
+            ctx.bezierCurveTo(gw * 0.5, -gh * 0.48, gw * 0.58, gh * 0.05, 0, gh * 0.46);
+            ctx.fill();
+            ctx.fillStyle = theme.accent;
+            ctx.beginPath();
+            ctx.moveTo(-gw * 0.32, -gh * 0.31);
+            ctx.lineTo(-gw * 0.16, -gh * 0.48);
+            ctx.lineTo(0, -gh * 0.35);
+            ctx.lineTo(gw * 0.16, -gh * 0.48);
+            ctx.lineTo(gw * 0.32, -gh * 0.31);
+            ctx.lineTo(gw * 0.18, -gh * 0.24);
+            ctx.lineTo(-gw * 0.18, -gh * 0.24);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = theme.goal;
+            for (let i = 0; i < 7; i++) {
+              const seedX = ((i % 3) - 1) * gw * 0.19;
+              const seedY = -gh * 0.08 + Math.floor(i / 3) * gh * 0.17;
+              ctx.beginPath();
+              ctx.ellipse(seedX, seedY, 1.2, 2, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          } else if (goalTheme === "blueberry") {
+            const theme = themes.blueberry;
+            const pulse = 0.9 + Math.sin(frameCount * 0.08) * 0.1;
+            ctx.save();
+            ctx.translate(gx + gw / 2, gy + gh / 2);
+            ctx.scale(pulse, pulse);
+            ctx.shadowBlur = 18;
+            ctx.shadowColor = theme.goal;
+            ctx.fillStyle = theme.player;
+            ctx.beginPath();
+            ctx.ellipse(0, gh * 0.04, gw * 0.43, gh * 0.46, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = "#334d91";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.fillStyle = "#586eb5";
+            ctx.beginPath();
+            for (let point = 0; point < 10; point++) {
+              const angle = -Math.PI / 2 + (point / 10) * Math.PI * 2;
+              const radius = point % 2 === 0 ? gw * 0.16 : gw * 0.07;
+              const pointX = Math.cos(angle) * radius;
+              const pointY = -gh * 0.34 + Math.sin(angle) * radius;
+              if (point === 0) ctx.moveTo(pointX, pointY);
+              else ctx.lineTo(pointX, pointY);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
           } else if (goalTheme === "catmodel") {
             const solGoalImage = getThemeGoalImage("catmodel");
             const solGoalScale = 1.35;
@@ -6063,7 +9208,16 @@
             ctx.save();
             ctx.translate(hazardOffset.x, hazardOffset.y);
             if (h.type === "lava") {
-              if (currentTheme === "pirate") {
+              if (currentTheme === "santasworkshop") {
+                drawSantaWorkshopCandyWall(
+                  h.x - camX,
+                  h.y,
+                  h.w,
+                  h.h,
+                );
+              } else if (currentTheme === "winter") {
+                drawSnowyTownSnowmanWall(h.x - camX, h.y, h.w, h.h);
+              } else if (currentTheme === "pirate") {
                 // Water wall effect for pirate theme
                 let waterGlow = ctx.createRadialGradient(
                   h.x - camX + h.w / 2,
@@ -6158,26 +9312,56 @@
                 ctx.strokeRect(h.x - camX, h.y, h.w, h.h);
               }
             } else if (h.type === "lavaStatic") {
-              let glow = ctx.createRadialGradient(
-                h.x - camX + h.w / 2,
-                h.y + h.h / 2,
-                0,
-                h.x - camX + h.w / 2,
-                h.y + h.h / 2,
-                Math.max(20, h.h),
-              );
-              glow.addColorStop(0, lavaFx.glowInner);
-              glow.addColorStop(0.45, lavaFx.glowMid);
-              glow.addColorStop(1, lavaFx.glowOuter);
-              ctx.fillStyle = glow;
-              ctx.fillRect(h.x - camX - 10, h.y - 10, h.w + 20, h.h + 20);
-              ctx.fillStyle = lavaFx.fill;
-              ctx.fillRect(h.x - camX, h.y, h.w, h.h);
-              ctx.strokeStyle = lavaFx.stroke;
-              ctx.lineWidth = 2;
-              ctx.strokeRect(h.x - camX, h.y, h.w, h.h);
+              if (currentTheme === "santasworkshop") {
+                drawSantaWorkshopCandyWall(
+                  h.x - camX,
+                  h.y,
+                  h.w,
+                  h.h,
+                );
+              } else {
+                const glow = ctx.createRadialGradient(
+                  h.x - camX + h.w / 2,
+                  h.y + h.h / 2,
+                  0,
+                  h.x - camX + h.w / 2,
+                  h.y + h.h / 2,
+                  Math.max(20, h.h),
+                );
+                glow.addColorStop(0, lavaFx.glowInner);
+                glow.addColorStop(0.45, lavaFx.glowMid);
+                glow.addColorStop(1, lavaFx.glowOuter);
+                ctx.fillStyle = glow;
+                ctx.fillRect(
+                  h.x - camX - 10,
+                  h.y - 10,
+                  h.w + 20,
+                  h.h + 20,
+                );
+                ctx.fillStyle = lavaFx.fill;
+                ctx.fillRect(h.x - camX, h.y, h.w, h.h);
+                ctx.strokeStyle = lavaFx.stroke;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(h.x - camX, h.y, h.w, h.h);
+              }
             } else if (h.type === "seeker") {
-              if (currentTheme === "classicrevamped") {
+              if (currentTheme === "santasworkshop") {
+                drawWorkshopToySeeker(
+                  h.x - camX,
+                  h.y,
+                  h.w,
+                  h.h,
+                  frameCount * (h.speed || 2.2) * 0.08 * (h.dir || 1),
+                );
+              } else if (currentTheme === "winter") {
+                drawSnowyTownSnowball(
+                  h.x - camX,
+                  h.y,
+                  h.w,
+                  h.h,
+                  frameCount * (h.speed || 2.2) * 0.08 * (h.dir || 1),
+                );
+              } else if (currentTheme === "classicrevamped") {
                 drawClassicRevampedSpike(h.x, h.y + h.h, h.w, h.h, h.shape || "split", camX, true);
               } else {
                 ctx.fillStyle = t.hazards;
@@ -6186,6 +9370,13 @@
             } else {
               if (currentTheme === "classicrevamped") {
                 drawClassicRevampedBlock(h.x, h.y, h.w, h.h, camX, false);
+              } else if (currentTheme === "santasworkshop") {
+                drawSantaWorkshopGiftBox(
+                  h.x - camX,
+                  h.y,
+                  h.w,
+                  h.h,
+                );
               } else {
                 ctx.fillStyle = t.hazards;
                 ctx.fillRect(h.x - camX, h.y, h.w, h.h);
@@ -6194,7 +9385,14 @@
             drawWallGlitchOverlay(h.x - camX, h.y, h.w, h.h, hazardGlitch);
             ctx.restore();
           });
+          ctx.restore();
           ctx.shadowBlur = 0;
+          const platformScale =
+            getGravityWellTeleportLayerScale("platforms");
+          ctx.save();
+          ctx.translate(400, 200);
+          ctx.scale(platformScale, platformScale);
+          ctx.translate(-400, -200);
           const isEasterTheme = currentTheme === "easter";
           platforms.forEach((p) => {
             const platformGlitch = getWallGlitchAmount(p.x, p.w);
@@ -6206,9 +9404,15 @@
             ctx.translate(platformOffset.x, platformOffset.y);
             let cy = frameCount % 300,
               sol = !p.isPhase || cy < 240;
-            ctx.globalAlpha = sol ? 1 : 0.1;
+            const phaseWarning = p.isPhase && cy >= 180 && cy < 240;
+            const phaseBlink = phaseWarning && Math.floor(cy / 10) % 2 === 0;
+            ctx.globalAlpha = sol ? (phaseBlink ? 0.25 : 1) : 0.1;
             if (p.isSinking) {
-              if (currentTheme === "pirate") {
+              if (currentTheme === "strawberry" || currentTheme === "blueberry") {
+                drawBerryPlatform(p, camX, currentTheme);
+              } else if (currentTheme === "santasworkshop") {
+                drawSantaWorkshopPlatform(p, camX, p.isTouched);
+              } else if (currentTheme === "pirate") {
                 ctx.fillStyle = p.isTouched ? "#664" : "#885";
                 ctx.fillRect(p.x - camX, p.y, p.w, p.h);
                 ctx.strokeStyle = "rgba(100,60,40,0.8)";
@@ -6251,7 +9455,11 @@
                 ctx.stroke();
               }
             } else {
-              if (currentTheme === "pirate") {
+              if (currentTheme === "strawberry" || currentTheme === "blueberry") {
+                drawBerryPlatform(p, camX, currentTheme);
+              } else if (currentTheme === "santasworkshop") {
+                drawSantaWorkshopPlatform(p, camX, p.isTouched);
+              } else if (currentTheme === "pirate") {
                 const base = p.moveRange > 0 ? "#6d4c3c" : "#7a5a45";
                 ctx.fillStyle = base;
                 ctx.fillRect(p.x - camX, p.y, p.w, p.h);
@@ -6325,6 +9533,9 @@
                 ctx.fillRect(p.x - camX, p.y, p.w, p.h);
               }
             }
+            if (currentTheme === "winter") {
+              drawWinterPlatformLights(p, camX);
+            }
             if (p.hasSpeedZone) {
               const zoneX = p.x + p.speedZoneX - camX;
               const zoneY = p.y + 1;
@@ -6378,8 +9589,18 @@
               } else {
                 const bx = fx - camX;
                 const by = p.y - p.fakeH;
-                ctx.fillRect(bx, by, p.fakeW, p.fakeH);
-                ctx.strokeRect(bx, by, p.fakeW, p.fakeH);
+                if (currentTheme === "santasworkshop") {
+                  drawSantaWorkshopGiftBox(
+                    bx,
+                    by,
+                    p.fakeW,
+                    p.fakeH,
+                    true,
+                  );
+                } else {
+                  ctx.fillRect(bx, by, p.fakeW, p.fakeH);
+                  ctx.strokeRect(bx, by, p.fakeW, p.fakeH);
+                }
               }
               ctx.restore();
             }
@@ -6387,6 +9608,12 @@
             ctx.restore();
           });
           ctx.globalAlpha = 1;
+          ctx.restore();
+          const playerScale = getGravityWellTeleportLayerScale("player");
+          ctx.save();
+          ctx.translate(400, 200);
+          ctx.scale(playerScale, playerScale);
+          ctx.translate(-400, -200);
           if (!player.spaghettified)
             player.trail.forEach((tr, i) => {
               const drawX = 150 - (player.x - tr.x);
@@ -6473,6 +9700,7 @@
             });
           ctx.globalAlpha = 1;
           drawPlayer(150, player.y, t.player);
+          ctx.restore();
           if (flashAlpha > 0) {
             ctx.fillStyle = `rgba(255,255,255,${flashAlpha})`;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -6518,6 +9746,9 @@
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             drawScene();
           }
+          if (gravityWellTeleportAnimation) {
+            drawGravityWellTeleportEffect();
+          }
         }
 
         // Pause/resume and menu toggling (also handles music pause/resume)
@@ -6550,13 +9781,10 @@
         }
 
         function clearPostTutorialTour() {
-          for (const timerId of postTutorialTourTimers) clearTimeout(timerId);
-          postTutorialTourTimers = [];
-        }
-
-        function queuePostTutorialTourStep(delay, action) {
-          const timerId = setTimeout(action, delay);
-          postTutorialTourTimers.push(timerId);
+          postTutorialTourSteps = [];
+          postTutorialTourIndex = 0;
+          tourExplainTextEl.textContent = "";
+          tourExplainEl.style.display = "none";
         }
 
         function showPauseTourPage(pageId) {
@@ -6565,12 +9793,36 @@
             "settingsPage",
             "audioPage",
             "themePage",
+            "mobileSupportPage",
+            "screenSizePage",
             "tutorialNotesPage",
             "cheatsPage",
+            "achievementsPage",
           ];
           for (const id of pageIds) {
             document.getElementById(id).style.display = id === pageId ? "flex" : "none";
           }
+        }
+
+        function showPostTutorialTourStep() {
+          const step = postTutorialTourSteps[postTutorialTourIndex];
+          if (!step) {
+            returnToStartMenu();
+            return;
+          }
+          showPauseTourPage(step.page);
+          tourExplainTextEl.textContent = step.text;
+          tourContinueBtn.textContent =
+            postTutorialTourIndex === postTutorialTourSteps.length - 1
+              ? "Finish"
+              : "Continue";
+          tourExplainEl.style.display = "flex";
+        }
+
+        function advancePostTutorialTour() {
+          if (!showingPostTutorialSettings) return;
+          postTutorialTourIndex++;
+          showPostTutorialTourStep();
         }
 
         function runPostTutorialSettingsTour() {
@@ -6584,22 +9836,26 @@
           setTopControlsVisible(false);
           document.getElementById("pauseMenu").style.display = "flex";
 
-          const steps = [
+          postTutorialTourSteps = [
             {
               page: "settingsPage",
-              text: "Settings tour: this menu leads to Audio, Theme, and Tutorial Notes.",
+              text: "Settings include Audio, Visuals, Mobile Support, Screen Size, and Tutorial Notes. Press Continue to explore each page.",
             },
             {
               page: "audioPage",
-              text: "Audio: Master controls all sound, Music controls soundtrack, SFX controls effects.",
-            },
-            {
-              page: "audioPage",
-              text: "Mute buttons let you instantly toggle Music and SFX.",
+              text: "Audio: Master controls all sound. Music and SFX have separate volume sliders and mute buttons.",
             },
             {
               page: "themePage",
-              text: "Theme changes visuals and music. 8-bit filter.",
+              text: "Visuals: choose a theme, toggle the 8-bit filter, or simplify the background.",
+            },
+            {
+              page: "mobileSupportPage",
+              text: "Mobile Support: enable on-screen controls and customize their layout.",
+            },
+            {
+              page: "screenSizePage",
+              text: "Screen Size: adjust the game scale. Fullscreen can also be toggled with L or the bottom-left switch.",
             },
             {
               page: "cheatsPage",
@@ -6614,28 +9870,17 @@
               text: "Tutorial Notes has the full recap. Reopen it anytime from Settings.",
             },
           ];
-
-          let elapsed = 120;
-          const stepDuration = 3500;
-          for (const step of steps) {
-            queuePostTutorialTourStep(elapsed, () => {
-              if (!showingPostTutorialSettings) return;
-              showPauseTourPage(step.page);
-              tourExplainEl.textContent = step.text;
-              tourExplainEl.style.display = "block";
-            });
-            elapsed += stepDuration;
-          }
-
-          queuePostTutorialTourStep(elapsed + 700, () => {
-            if (!showingPostTutorialSettings) return;
-            tourExplainEl.style.display = "none";
-            returnToStartMenu();
-          });
+          postTutorialTourIndex = 0;
+          tourContinueBtn.onclick = advancePostTutorialTour;
+          showPostTutorialTourStep();
         }
 
         function returnToStartMenu() {
           clearPostTutorialTour();
+          clearPowerupInventory();
+          adminFlyEnabled = false;
+          adminDeleteMode = false;
+          canvas.style.cursor = "default";
           tutorialMode = false;
           makerMode = false;
           makerTesting = false;
@@ -6645,6 +9890,9 @@
           speedRunGameOverMode = false;
           updateHudModeUi();
           showingPostTutorialSettings = false;
+          tutorialStageIndex = 0;
+          tutorialWellTeleportComplete = false;
+          tutorialActions.clear();
           setTutorialUiVisible(false);
           running = false;
           isPaused = false;
@@ -6655,7 +9903,7 @@
           if (m) m.pause();
           cpNotif.textContent = "Checkpoint Reached";
           cpNotif.style.opacity = "0";
-          tourExplainEl.textContent = "";
+          tourExplainTextEl.textContent = "";
           tourExplainEl.style.display = "none";
           document.getElementById("topControls").style.display = "none";
           document.getElementById("pauseMenu").style.display = "none";
@@ -6666,6 +9914,7 @@
           document.getElementById("speedRunMenu").style.display = "none";
           document.getElementById("speedRunTimer").classList.remove("active");
           document.getElementById("startMenu").style.display = "flex";
+          playMenuMusic();
           canvas.style.cursor = "default";
         }
 
@@ -6742,19 +9991,29 @@
         }
 
         function startSelectedMode(isTutorial) {
+          dismissAdminPanel();
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
+          clearPowerupInventory();
+          adminFlyEnabled = false;
+          adminDeleteMode = false;
+          canvas.style.cursor = "default";
           makerMode = false;
           makerTesting = false;
           customLevelActive = false;
           playingSharedLevel = false;
           document.getElementById("levelMakerPanel").style.display = "none";
           tutorialMode = isTutorial;
+          tutorialStageIndex = 0;
+          tutorialWellTeleportComplete = false;
+          tutorialActions.clear();
           speedRunMode = false;
           updateHudModeUi();
           showingPostTutorialSettings = false;
           setTutorialUiVisible(tutorialMode);
           currentLevel = 1;
+          resetSantaWorkshopArea();
           lastCheckpoint = 1;
           setLevelDisplay();
           document.getElementById("startMenu").style.display = "none";
@@ -6764,10 +10023,11 @@
 
           if (tutorialMode) {
             generateTutorialLevel();
+            resetTutorialPlayer();
           } else {
             generateLevel();
+            resetPlayerForRun(330);
           }
-          resetPlayerForRun(330);
 
           const m = document.getElementById("bgMusic");
           if (m && themes[currentTheme] && themes[currentTheme].music) {
@@ -6787,8 +10047,14 @@
         };
 
         function startCustomLevelPlay(levelData, fromMaker = false) {
+          dismissAdminPanel();
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
+          clearPowerupInventory();
+          adminFlyEnabled = false;
+          adminDeleteMode = false;
+          canvas.style.cursor = "default";
           tutorialMode = false;
           speedRunMode = false;
           speedRunGameOverMode = false;
@@ -6800,6 +10066,7 @@
           showingPostTutorialSettings = false;
           setTutorialUiVisible(false);
           currentLevel = 1;
+          resetSantaWorkshopArea();
           lastCheckpoint = 1;
           setLevelDisplay();
 
@@ -6829,7 +10096,9 @@
         }
 
         function enterLevelMakerMode() {
+          dismissAdminPanel();
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
           tutorialMode = false;
           speedRunMode = false;
@@ -7047,6 +10316,20 @@
           updateMakerToolButtons();
         }
 
+        canvas.addEventListener("pointerdown", (ev) => {
+          if (
+            !adminPanelUnlocked ||
+            !adminDeleteMode ||
+            !running ||
+            isPaused ||
+            gravityWellTeleportAnimation ||
+            ev.button !== 0
+          ) {
+            return;
+          }
+          ev.preventDefault();
+          deleteAdminObjectAt(ev);
+        });
         canvas.addEventListener("mousedown", onMakerPointerDown);
         window.addEventListener("mousemove", onMakerPointerMove);
         window.addEventListener("mouseup", stopMakerPointerInteraction);
@@ -7079,8 +10362,8 @@
 
         document.getElementById("makerThemeSelect").addEventListener("change", (ev) => {
           const level = ensureCustomLevelDraft();
-          const nextTheme = String(ev.target.value || "classic");
-          level.theme = themes[nextTheme] ? nextTheme : "classic";
+          const nextTheme = String(ev.target.value || "winter");
+          level.theme = themes[nextTheme] ? nextTheme : "winter";
           setTheme(level.theme);
         });
 
@@ -7213,11 +10496,14 @@
         };
 
         document.getElementById("startBtn").onclick = () => {
+          dismissAdminPanel();
           ensureAudioContext();
           document.getElementById("startMenu").style.display = "none";
           document.getElementById("modeMenu").style.display = "flex";
         };
         const code1 = "test";
+        const adminPanelCodeHash =
+          "e2f76fbb2a016c7108e8183244a7b7f07afe7cd96fc67303b6477c3849633892";
         const secretThemeCode = "zelda";
         const secretThemeUnlockKey = "void_secret_theme_zelda_unlocked";
         const tjThemeCode = "tj_theme";
@@ -7228,15 +10514,21 @@
         const solThemeUnlockKey = "void_secret_theme_sol_unlocked";
         const classicRevampedThemeCode = "classic_new";
         const classicRevampedThemeUnlockKey = "void_secret_theme_classicrevamped_unlocked";
+        const picnicThemeCode = "picnic";
+        const picnicThemeUnlockKey = "void_secret_themes_picnic_unlocked";
         let secretThemeUnlocked = localStorage.getItem(secretThemeUnlockKey) === "1";
         let tjThemeUnlocked = localStorage.getItem(tjThemeUnlockKey) === "1";
         let aprilFoolsThemeUnlocked = localStorage.getItem(aprilFoolsThemeUnlockKey) === "1";
         let solThemeUnlocked = localStorage.getItem(solThemeUnlockKey) === "1";
         let classicRevampedThemeUnlocked = localStorage.getItem(classicRevampedThemeUnlockKey) === "1";
+        let picnicThemesUnlocked = localStorage.getItem(picnicThemeUnlockKey) === "1";
         const codeEntryModal = document.getElementById("codeEntryModal");
         const codeEntryInput = document.getElementById("codeEntryInput");
         const codeEntrySubmitBtn = document.getElementById("codeEntrySubmitBtn");
         const codeEntryCancelBtn = document.getElementById("codeEntryCancelBtn");
+        const adminPanel = document.getElementById("adminPanel");
+        const adminPanelMessage = document.getElementById("adminPanelMessage");
+        let adminPanelUnlocked = false;
         const levelNameModal = document.getElementById("levelNameModal");
         const levelNameInput = document.getElementById("levelNameInput");
         const levelNameSubmitBtn = document.getElementById("levelNameSubmitBtn");
@@ -7253,6 +10545,12 @@
           const buttonSpecs = [
             {
               container: document.getElementById("themeButtons"),
+              theme: "zelda",
+              label: "Zelda",
+              unlocked: secretThemeUnlocked,
+            },
+            {
+              container: document.getElementById("speedRunThemeButtons"),
               theme: "zelda",
               label: "Zelda",
               unlocked: secretThemeUnlocked,
@@ -7305,6 +10603,30 @@
               label: "Sol",
               unlocked: solThemeUnlocked,
             },
+            {
+              container: document.getElementById("themeButtons"),
+              theme: "strawberry",
+              label: "Strawberry",
+              unlocked: picnicThemesUnlocked,
+            },
+            {
+              container: document.getElementById("speedRunThemeButtons"),
+              theme: "strawberry",
+              label: "Strawberry",
+              unlocked: picnicThemesUnlocked,
+            },
+            {
+              container: document.getElementById("themeButtons"),
+              theme: "blueberry",
+              label: "Blueberry",
+              unlocked: picnicThemesUnlocked,
+            },
+            {
+              container: document.getElementById("speedRunThemeButtons"),
+              theme: "blueberry",
+              label: "Blueberry",
+              unlocked: picnicThemesUnlocked,
+            },
           ];
 
           for (const spec of buttonSpecs) {
@@ -7344,6 +10666,367 @@
           codeEntryModal.style.display = "none";
           codeEntryInput.value = "";
         }
+
+        async function matchesAdminPanelCode(value) {
+          if (!window.crypto || !window.crypto.subtle) return null;
+          try {
+            const digest = await window.crypto.subtle.digest(
+              "SHA-256",
+              new TextEncoder().encode(value),
+            );
+            const digestHex = Array.from(new Uint8Array(digest), (byte) =>
+              byte.toString(16).padStart(2, "0"),
+            ).join("");
+            return digestHex === adminPanelCodeHash;
+          } catch (error) {
+            console.error("Could not verify the admin panel code.", error);
+            return null;
+          }
+        }
+
+        function updateAdminPanelAccessUi() {
+          const display = adminPanelUnlocked ? "block" : "none";
+          document.getElementById("adminPanelMenuBtn").style.display = display;
+          document.getElementById("adminPanelPauseBtn").style.display = display;
+          document.getElementById("topAdminBtn").style.display = display;
+        }
+
+        function setAdminPanelOpen(isOpen) {
+          adminPanel.classList.toggle("is-open", isOpen);
+          adminPanel.setAttribute("aria-hidden", String(!isOpen));
+        }
+
+        function isAdminPanelOpen() {
+          return adminPanel.classList.contains("is-open");
+        }
+
+        function updateAdminPanelUi() {
+          document.getElementById("adminFlyBtn").textContent =
+            `Flight: ${adminFlyEnabled ? "ON" : "OFF"}`;
+          document.getElementById("adminInvincibleBtn").textContent =
+            `Invincibility: ${infiniteInvincibility ? "ON" : "OFF"}`;
+          document.getElementById("adminDeleteModeBtn").textContent =
+            `Delete Mode: ${adminDeleteMode ? "ON" : "OFF"}`;
+          document.getElementById("adminSpawnBtn").disabled = !running;
+          document.getElementById("adminWarpBtn").disabled = !running;
+          document.getElementById("adminRestartLevelBtn").disabled = !running;
+          document.getElementById("adminFlyBtn").disabled = !running;
+          document.getElementById("adminInvincibleBtn").disabled = !running;
+          document.getElementById("adminDeleteModeBtn").disabled = !running;
+          document.getElementById("adminClearPowerupsBtn").disabled = !running;
+          document.getElementById("adminClearCrashBtn").disabled =
+            !running || currentTheme !== "winter" || winterCrashWorldX === null;
+          adminPanelMessage.textContent = running
+            ? "Live test tools enabled. Changes affect this run only."
+            : "Start a game mode to use gameplay tools.";
+        }
+
+        function openAdminPanel(fromPauseMenu = false) {
+          if (!adminPanelUnlocked) return;
+          adminPanelReturnToPause = fromPauseMenu && isPaused;
+          if (adminPanelReturnToPause) {
+            document.getElementById("pauseMenu").style.display = "none";
+          }
+          setAdminPanelOpen(true);
+          updateAdminPanelUi();
+        }
+
+        function closeAdminPanel() {
+          const returnToPause = adminPanelReturnToPause;
+          dismissAdminPanel();
+          if (returnToPause) {
+            document.getElementById("pauseMenu").style.display = "flex";
+            showPauseMenuPage("mainPausePage");
+            isPaused = true;
+          }
+        }
+
+        function dismissAdminPanel() {
+          setAdminPanelOpen(false);
+          adminPanelReturnToPause = false;
+        }
+
+        function spawnAdminObject(type) {
+          if (!running) return;
+          const x = player.x + 150;
+          const y = Math.max(30, Math.min(350, player.y + 20));
+          const platformY = Math.max(50, Math.min(370, player.y + player.h + 24));
+          let label = "object";
+
+          if (
+            ["platform", "movingPlatform", "phasePlatform", "sinkingPlatform", "speedBoost", "speedSlow", "spike", "ghostSpike", "ghostBlock"].includes(type)
+          ) {
+            const isSpike = type === "spike";
+            const isGhost = type === "ghostSpike" || type === "ghostBlock";
+            const isSpeedZone = type === "speedBoost" || type === "speedSlow";
+            const platform = {
+              x,
+              y: platformY,
+              w: 120,
+              h: 18,
+              isPhase: type === "phasePlatform",
+              isSinking: type === "sinkingPlatform",
+              isTouched: false,
+              hasSpike: isSpike,
+              spikeX: 20,
+              spikeW: 80,
+              spikeH: 18,
+              spikeShape: "wide",
+              moveRange: type === "movingPlatform" ? 70 : 0,
+              startX: x,
+              moveDir: 1,
+              moveSpeed: 1.5,
+              hasSeeker: false,
+              seekerX: 0,
+              seekerDir: 1,
+              seekerW: SPIKE_W,
+              seekerH: SPIKE_H,
+              seekerShape: "triangle",
+              hasSpeedZone: isSpeedZone,
+              speedZoneType:
+                type === "speedBoost"
+                  ? "boost"
+                  : type === "speedSlow"
+                    ? "slow"
+                    : null,
+              speedZoneX: isSpeedZone ? 20 : 0,
+              speedZoneW: isSpeedZone ? 80 : 0,
+              speedZoneDuration: isSpeedZone ? 600 : 0,
+              speedZoneMul:
+                type === "speedBoost" ? 1.6 : type === "speedSlow" ? 0.58 : 1,
+              hasFakeHazard: isGhost,
+              fakeType: type === "ghostBlock" ? "ghostBlock" : "ghostSpike",
+              fakeX: 36,
+              fakeW: type === "ghostBlock" ? 36 : 28,
+              fakeH: type === "ghostBlock" ? 22 : 18,
+              adminSpawned: true,
+            };
+            platforms.push(platform);
+            label = isSpike
+              ? "spikes"
+              : isGhost
+                ? "ghost obstacle"
+                : type === "speedBoost"
+                  ? "speed boost platform"
+                  : type === "speedSlow"
+                    ? "slow zone platform"
+                : type === "platform"
+                  ? "platform"
+                  : `${type.replace("Platform", "").toLowerCase()} platform`;
+          } else if (type === "block") {
+            hazards.push({
+              type: "block",
+              x,
+              y,
+              w: 40,
+              h: 50,
+              adminSpawned: true,
+            });
+            label = "block";
+          } else if (type === "seeker") {
+            hazards.push({
+              type: "seeker",
+              x,
+              y,
+              w: 20,
+              h: 14,
+              minX: x - 50,
+              maxX: x + 50,
+              speed: 2.2,
+              dir: 1,
+              shape: "split",
+              adminSpawned: true,
+            });
+            label = "seeker";
+          } else if (type === "lavaWall") {
+            hazards.push({
+              type: "lava",
+              x,
+              y: 400,
+              w: 30,
+              h: 0,
+              maxH: 120,
+              speed: 2,
+              rising: true,
+              hold: 0,
+              holdMax: 50,
+              warned: false,
+              adminSpawned: true,
+            });
+            label = "lava wall";
+          } else if (type === "lavaStatic") {
+            hazards.push({
+              type: "lavaStatic",
+              x,
+              y,
+              w: 70,
+              h: 24,
+              adminSpawned: true,
+            });
+            label = "static lava";
+          } else if (type === "gravityWell") {
+            wells.push({
+              x,
+              y,
+              r: 110,
+              core: 10,
+              isTestWell: true,
+              adminSpawned: true,
+            });
+            label = "gravity well (guaranteed teleport)";
+          } else if (type === "winterCrash") {
+            if (currentTheme !== "winter") {
+              adminPanelMessage.textContent =
+                "Switch to Snowy Town before spawning a car crash.";
+              return;
+            }
+            if (winterCrashWorldX !== null) {
+              adminPanelMessage.textContent = "A car crash is already active.";
+              return;
+            }
+            triggerWinterCarCrash();
+            label = "Snowy Town car crash";
+          } else if (type === "goal") {
+            goal = { x, y, w: 40, h: 40 };
+            label = "goal";
+          } else if (["shield", "slowTime", "extraLife"].includes(type)) {
+            droppedPowerupItems.push({
+              type,
+              x,
+              y,
+              w: 20,
+              h: 20,
+              vy: 0,
+              landedOn: null,
+              platformOffsetX: 0,
+              collected: false,
+              isDropped: true,
+              adminSpawned: true,
+            });
+            label = `${type} power-up`;
+          } else {
+            adminPanelMessage.textContent = "Unknown test object.";
+            return;
+          }
+
+          useCheat();
+          updateAdminPanelUi();
+          adminPanelMessage.textContent = `Spawned ${label} near the player.`;
+        }
+
+        function deleteAdminObjectAt(ev) {
+          const rect = canvas.getBoundingClientRect();
+          const screenX = ((ev.clientX - rect.left) / rect.width) * canvas.width;
+          const worldX = screenX + player.x - 150;
+          const worldY = ((ev.clientY - rect.top) / rect.height) * canvas.height;
+          const insideRect = (object, y = object.y) =>
+            worldX >= object.x &&
+            worldX <= object.x + object.w &&
+            worldY >= y &&
+            worldY <= y + object.h;
+
+          for (let i = wells.length - 1; i >= 0; i--) {
+            const well = wells[i];
+            const dx = worldX - well.x;
+            const dy = worldY - well.y;
+            if (dx * dx + dy * dy <= well.r * well.r) {
+              wells.splice(i, 1);
+              playerWellsInRange.delete(well);
+              playerWellsAtTeleportCore.delete(well);
+              useCheat();
+              showGravityWellTeleportNotice("Admin removed the gravity well.");
+              return;
+            }
+          }
+
+          for (let i = hazards.length - 1; i >= 0; i--) {
+            const hazard = hazards[i];
+            const top = hazard.type === "lava" ? 400 - hazard.h : hazard.y;
+            if (insideRect(hazard, top)) {
+              hazards.splice(i, 1);
+              useCheat();
+              showGravityWellTeleportNotice("Admin removed the hazard.");
+              return;
+            }
+          }
+
+          for (let i = platforms.length - 1; i >= 0; i--) {
+            const platform = platforms[i];
+            const platformHit = insideRect(platform);
+            const spikeHit =
+              platform.hasSpike &&
+              worldX >= platform.x + platform.spikeX &&
+              worldX <= platform.x + platform.spikeX + platform.spikeW &&
+              worldY >= platform.y - platform.spikeH &&
+              worldY <= platform.y;
+            const seekerHit =
+              platform.hasSeeker &&
+              worldX >= platform.x + platform.seekerX &&
+              worldX <= platform.x + platform.seekerX + platform.seekerW &&
+              worldY >= platform.y - platform.seekerH &&
+              worldY <= platform.y;
+            const ghostHit =
+              platform.hasFakeHazard &&
+              worldX >= platform.x + platform.fakeX &&
+              worldX <= platform.x + platform.fakeX + platform.fakeW &&
+              worldY >= platform.y - platform.fakeH &&
+              worldY <= platform.y;
+            if (platformHit || spikeHit || seekerHit || ghostHit) {
+              platforms.splice(i, 1);
+              useCheat();
+              showGravityWellTeleportNotice("Admin removed the platform or obstacle.");
+              return;
+            }
+          }
+
+          const powerup = getActivePowerupItems().find((item) =>
+            item && !item.collected && insideRect(item),
+          );
+          if (powerup) {
+            if (shieldItem === powerup) shieldItem = null;
+            const customIndex = customLevelShieldItems.indexOf(powerup);
+            if (customIndex >= 0) customLevelShieldItems.splice(customIndex, 1);
+            const droppedIndex = droppedPowerupItems.indexOf(powerup);
+            if (droppedIndex >= 0) droppedPowerupItems.splice(droppedIndex, 1);
+            useCheat();
+            showGravityWellTeleportNotice("Admin removed the power-up.");
+            return;
+          }
+
+          if (goal && insideRect(goal)) {
+            goal = { x: -10000, y: -10000, w: 40, h: 40 };
+            useCheat();
+            showGravityWellTeleportNotice("Admin removed the goal.");
+          }
+        }
+
+        function restartAdminCurrentLevel() {
+          if (!running) return;
+          useCheat();
+          clearPowerupInventory();
+          adminFlyEnabled = false;
+          gravityWellTeleportAnimation = null;
+          if (customLevelActive) {
+            const loaded = applyCustomLevelToWorld(customLevelDraft);
+            resetPlayerForRun(loaded.spawn.y, loaded.spawn.x);
+          } else if (tutorialMode) {
+            generateTutorialLevel();
+            resetTutorialPlayer();
+          } else {
+            generateLevel();
+            resetPlayerForRun(330);
+          }
+          player.vx = 0;
+          player.vy = 0;
+          player.momentumX = 0;
+          setLevelDisplay();
+          isPaused = false;
+          setAdminPanelOpen(false);
+          adminPanelReturnToPause = false;
+          document.getElementById("pauseMenu").style.display = "none";
+          updateAdminPanelUi();
+        }
+
         let levelNameSubmitAction = null;
         
         function closeLevelNameModal() {
@@ -7368,7 +11051,7 @@
           aprilFoolsWarningModal.style.display = "none";
         }
 
-        function submitCodeEntry() {
+        async function submitCodeEntry() {
           const entered = codeEntryInput.value;
           if (!entered) {
             closeCodeEntryModal();
@@ -7412,7 +11095,26 @@
               updateSecretThemeButtonUi();
             }
             flashCodeMessage("classic revamped unlocked");
+          } else if (normalized === picnicThemeCode) {
+            if (!picnicThemesUnlocked) {
+              picnicThemesUnlocked = true;
+              localStorage.setItem(picnicThemeUnlockKey, "1");
+              updateSecretThemeButtonUi();
+            }
+            flashCodeMessage("strawberry and blueberry themes unlocked");
           } else {
+            const adminCodeMatches = await matchesAdminPanelCode(normalized);
+            if (adminCodeMatches === null) {
+              flashCodeMessage("admin code check unavailable in this browser");
+              return;
+            }
+            if (adminCodeMatches) {
+              adminPanelUnlocked = true;
+              updateAdminPanelAccessUi();
+              flashCodeMessage("admin test panel unlocked");
+              closeCodeEntryModal();
+              return;
+            }
             flashCodeMessage("invalid code");
             return;
           }
@@ -7457,6 +11159,14 @@
         document.getElementById("menuCodesBtn").onclick = () => {
           openCodeEntryModal();
         };
+        document.getElementById("adminPanelMenuBtn").onclick = () =>
+          openAdminPanel();
+        document.getElementById("adminPanelPauseBtn").onclick = () =>
+          openAdminPanel(true);
+        document.getElementById("topAdminBtn").onclick = () =>
+          openAdminPanel();
+        document.getElementById("adminPanelCloseBtn").onclick = closeAdminPanel;
+        updateAdminPanelAccessUi();
         document.getElementById("playSharedLevelBtn").onclick = () => {
           openSharedLevelModal();
         };
@@ -7534,8 +11244,11 @@
         // Sets all vars to level 1, records start time, fully resets game state, begins main loop
         // Goal: reach level 100 as quickly as possible without dying (any death = game over)
         function startSpeedRunMode() {
+          dismissAdminPanel();
           ensureAudioContext();
+          stopMenuMusic();
           clearPostTutorialTour();
+          clearPowerupInventory();
           speedRunMode = true;
           updateHudModeUi();
           tutorialMode = false;
@@ -7570,6 +11283,8 @@
           platforms = [];
           hazards = [];
           wells = [];
+          playerWellsInRange.clear();
+          playerWellsAtTeleportCore.clear();
           shieldItem = null;
           customLevelShieldItems = [];
           
@@ -7765,6 +11480,7 @@
           document.getElementById("mainPausePage").style.display = "flex";
         };
         document.getElementById("achievementsBtn").onclick = () => {
+          markTutorialAction("achievements");
           showPauseMenuPage("achievementsPage");
           renderAchievements();
         };
@@ -7780,6 +11496,7 @@
 
         function hideFullRestartPrompt(shouldResume = true) {
           document.getElementById("fullRestartConfirm").style.display = "none";
+          setFullRestartPromptDemo(false);
           if (shouldResume && fullRestartResumeOnCancel) {
             fullRestartResumeOnCancel = false;
             isPaused = false;
@@ -7794,6 +11511,32 @@
           fullRestartOpenedFromResetPrompt = false;
         }
 
+        function isTutorialRestartDemo() {
+          return (
+            tutorialMode &&
+            tutorialStages[tutorialStageIndex].layout === "restarts"
+          );
+        }
+
+        function setFullRestartPromptDemo(isDemo) {
+          document.getElementById("fullRestartTitle").textContent = isDemo
+            ? "Full Restart Preview"
+            : "Confirm Full Restart";
+          document.getElementById("fullRestartDescription").textContent = isDemo
+            ? "A full restart returns to Level 1 and clears your best score."
+            : "This will reset to Level 1 and clear your best score.";
+          document.getElementById("fullRestartWarning").textContent = isDemo
+            ? "Tutorial demo only: this will not reset your progress. Choose No, Go Back or press Escape."
+            : "Warning: all your achievements will be gone.";
+          const confirmButton = document.getElementById(
+            "confirmFullRestartBtn",
+          );
+          confirmButton.disabled = isDemo;
+          confirmButton.textContent = isDemo
+            ? "Demo Only (Disabled)"
+            : "Yes, Full Restart";
+        }
+
         function showResetPrompt() {
           document.getElementById("mainPausePage").style.display = "none";
           document.getElementById("fullRestartConfirm").style.display = "none";
@@ -7801,6 +11544,9 @@
         }
 
         function showFullRestartPrompt() {
+          const tutorialDemo = isTutorialRestartDemo();
+          setFullRestartPromptDemo(tutorialDemo);
+          if (tutorialDemo) markTutorialAction("fullRestartPreview");
           fullRestartOpenedFromResetPrompt =
             document.getElementById("resetConfirm").style.display === "flex";
           fullRestartResumeOnCancel = running && !isPaused;
@@ -7817,6 +11563,8 @@
         function respawnPlayer() {
           resetPlayerForRun(200);
           player.hasShield = false;
+          slowTimeTimer = 0;
+          updatePowerupStatusUi();
           player.spaghettified = false;
           player.deathScale = 1;
           player.deathRotate = 0;
@@ -7834,6 +11582,8 @@
           generateLevel();
           resetPlayerForRun(330);
           player.hasShield = false;
+          slowTimeTimer = 0;
+          updatePowerupStatusUi();
           player.spaghettified = false;
           player.deathScale = 1;
           player.deathRotate = 0;
@@ -7864,18 +11614,21 @@
           isRetro8bit = false;
           simpleBackgroundMode = false;
           infiniteInvincibility = false;
+          adminFlyEnabled = false;
+          adminDeleteMode = false;
+          canvas.style.cursor = "default";
           tutorialMode = false;
           showingPostTutorialSettings = false;
           clearPostTutorialTour();
           setTutorialUiVisible(false);
-          currentTheme = "classic";
+          currentTheme = "winter";
           document.getElementById("masterSlider").value = 50;
           document.getElementById("musicSlider").value = 50;
           document.getElementById("sfxSlider").value = 50;
           document.getElementById("masterValue").textContent = "50%";
           document.getElementById("musicValue").textContent = "50%";
           document.getElementById("sfxValue").textContent = "50%";
-          setTheme("classic");
+          setTheme("winter");
           document.getElementById("retroToggleBtn").textContent = "8-bit: OFF";
           document.getElementById("simpleBgToggleBtn").textContent = "Simple Background: OFF";
           document.getElementById("invincibleBtn").textContent = "Invincibility: OFF";
@@ -7888,6 +11641,7 @@
           updateScreenSizeUi();
           updateMobileSupportUi();
           updateAudioButtonsUi();
+          syncMenuMusicVolume();
           const m = document.getElementById("bgMusic");
           if (m) {
             if (themes[currentTheme].music) {
@@ -7949,6 +11703,10 @@
         }
 
         function checkpointRestart() {
+          gravityWellTeleportAnimation = null;
+          if (isTutorialRestartDemo()) {
+            markTutorialAction("checkpointRestart");
+          }
           hideFullRestartPrompt(false);
           if (!tutorialMode) {
             currentLevel = lastCheckpoint;
@@ -7964,10 +11722,12 @@
         }
 
         function fullRestart() {
+          if (isTutorialRestartDemo()) return;
           hideFullRestartPrompt(false);
           fullRestartResumeOnCancel = false;
           const fromLevel = currentLevel;
           const wasTutorial = tutorialMode;
+          clearPowerupInventory();
 
           deathCount = 0;
           document.getElementById("deaths").textContent = deathCount;
@@ -7989,6 +11749,7 @@
             // In tutorial, full restart should restart tutorial from its start.
             applyDefaults();
             tutorialMode = true;
+            tutorialWellTeleportComplete = false;
             showingPostTutorialSettings = false;
             setTutorialUiVisible(true);
             lastCheckpoint = 1;
@@ -8008,6 +11769,7 @@
           setTutorialUiVisible(false);
           lastCheckpoint = 1;
           currentLevel = 1;
+          resetSantaWorkshopArea();
           bestLevel = 1;
           speedRunBestLevel = 1;
           localStorage.setItem("core_best_v20", 1);
@@ -8016,10 +11778,12 @@
           localStorage.removeItem("void_secret_theme_tjtheme_unlocked");
           localStorage.removeItem("void_secret_theme_sol_unlocked");
           localStorage.removeItem("void_secret_theme_classicrevamped_unlocked");
+          localStorage.removeItem(picnicThemeUnlockKey);
           secretThemeUnlocked = false;
           tjThemeUnlocked = false;
           solThemeUnlocked = false;
           classicRevampedThemeUnlocked = false;
+          picnicThemesUnlocked = false;
           updateSecretThemeButtonUi();
           setLevelDisplay();
           updateBestLevelUi();
@@ -8085,6 +11849,7 @@
           if (m) {
             m.volume = musicMuted ? 0 : musicVol * masterVol;
           }
+          syncMenuMusicVolume();
           playSliderPreview("master", Number(e.target.value));
         };
         document.getElementById("musicSlider").oninput = (e) => {
@@ -8101,6 +11866,7 @@
             document.getElementById("musicMuteBtn").textContent = "Music: ON";
             updateAudioButtonsUi();
           }
+          syncMenuMusicVolume();
           playSliderPreview("music", Number(e.target.value));
         };
         document.getElementById("sfxSlider").oninput = (e) => {
@@ -8120,6 +11886,7 @@
           if (m) {
             m.volume = musicMuted ? 0 : musicVol * masterVol;
           }
+          syncMenuMusicVolume();
           updateAudioButtonsUi();
         };
         document.getElementById("sfxMuteBtn").onclick = () => {
@@ -8134,6 +11901,7 @@
           if (m) {
             m.volume = musicMuted ? 0 : musicVol * masterVol;
           }
+          syncMenuMusicVolume();
           updateAudioButtonsUi();
         };
         function updateThemeButtonsUi() {
@@ -8222,7 +11990,7 @@
 
         function updateFullscreenToggleUi() {
           if (!fullscreenToggleBtn) return;
-          fullscreenToggleBtn.textContent = "Fullscreen: " + (isGameFullscreen() ? "ON" : "OFF");
+          fullscreenToggleBtn.setAttribute("aria-checked", String(isGameFullscreen()));
         }
 
         async function toggleGameFullscreen() {
@@ -8266,6 +12034,78 @@
           if (v > 0) {
             warpToLevel(v, true);
           }
+        };
+        document.getElementById("adminFlyBtn").onclick = () => {
+          if (!running) return;
+          adminFlyEnabled = !adminFlyEnabled;
+          player.vx = 0;
+          player.vy = 0;
+          player.momentumX = 0;
+          player.dashTimer = 0;
+          player.grounded = false;
+          player.standPlatform = null;
+          useCheat();
+          updateAdminPanelUi();
+        };
+        document.getElementById("adminInvincibleBtn").onclick = () => {
+          if (!running) return;
+          infiniteInvincibility = !infiniteInvincibility;
+          document.getElementById("invincibleBtn").textContent =
+            `Invincibility: ${infiniteInvincibility ? "ON" : "OFF"}`;
+          useCheat();
+          play.wn();
+          updateAdminPanelUi();
+        };
+        document.getElementById("adminSpawnBtn").onclick = () => {
+          spawnAdminObject(
+            document.getElementById("adminSpawnType").value,
+          );
+        };
+        document.getElementById("adminDeleteModeBtn").onclick = () => {
+          if (!running) return;
+          adminDeleteMode = !adminDeleteMode;
+          useCheat();
+          canvas.style.cursor = adminDeleteMode ? "crosshair" : "default";
+          updateAdminPanelUi();
+          adminPanelMessage.textContent = adminDeleteMode
+            ? "Delete Mode armed. Close the panel, resume, then click a world object."
+            : "Delete Mode disabled.";
+        };
+        document.getElementById("adminWarpBtn").onclick = () => {
+          const level = Number(
+            document.getElementById("adminWarpInput").value,
+          );
+          if (!running || !Number.isInteger(level) || level < 1) {
+            adminPanelMessage.textContent = "Enter a whole level number greater than zero.";
+            return;
+          }
+          if (customLevelActive) {
+            adminPanelMessage.textContent =
+              "Level warp is only available in standard game modes.";
+            return;
+          }
+          if (speedRunMode && level > 100) {
+            adminPanelMessage.textContent = "Speed Running is capped at Level 100.";
+            return;
+          }
+          warpToLevel(level, true);
+          setAdminPanelOpen(false);
+          adminPanelReturnToPause = false;
+        };
+        document.getElementById("adminRestartLevelBtn").onclick =
+          restartAdminCurrentLevel;
+        document.getElementById("adminClearCrashBtn").onclick = () => {
+          if (!running || winterCrashWorldX === null) return;
+          clearWinterCarCrash();
+          useCheat();
+          updateAdminPanelUi();
+          adminPanelMessage.textContent = "Active car crash cleared.";
+        };
+        document.getElementById("adminClearPowerupsBtn").onclick = () => {
+          if (!running) return;
+          clearPowerupInventory();
+          useCheat();
+          adminPanelMessage.textContent = "Active and stored power-ups cleared.";
         };
         function submenuBack() {
           const settingsPage = document.getElementById("settingsPage");
@@ -8597,8 +12437,21 @@
         updateControlLayoutUi();
         updateScreenSizeUi();
         updateMobileSupportUi();
+        updatePowerupBoxUi();
+        updatePowerupStatusUi();
         updateThemeButtonsUi();
         updateAudioButtonsUi();
+        const startMenuMusicFromInput = () => {
+          if (
+            !running &&
+            document.getElementById("startMenu").style.display !== "none"
+          ) {
+            playMenuMusic();
+          }
+        };
+        document.addEventListener("pointerdown", startMenuMusicFromInput, true);
+        document.addEventListener("keydown", startMenuMusicFromInput, true);
+        playMenuMusic();
 
         const activePointerToCode = new Map();
         function forceReleaseAllMobileInputs() {
@@ -8673,11 +12526,35 @@
             return;
           }
 
+          if (
+            e.code === "Backslash" &&
+            adminPanelUnlocked &&
+            (!typingInField || isAdminPanelOpen())
+          ) {
+            e.preventDefault();
+            if (isAdminPanelOpen()) {
+              closeAdminPanel();
+            } else {
+              openAdminPanel(
+                isPaused &&
+                  document.getElementById("pauseMenu").style.display ===
+                    "flex",
+              );
+            }
+            return;
+          }
+
           const isPauseShortcut = e.code === "KeyP" || e.code === "Escape";
           if (isPauseShortcut) {
             if (codeEntryModal.style.display === "flex") {
               e.preventDefault();
               closeCodeEntryModal();
+              return;
+            }
+
+            if (isAdminPanelOpen()) {
+              e.preventDefault();
+              closeAdminPanel();
               return;
             }
 
@@ -8731,6 +12608,25 @@
           }
 
           if (typingInField) {
+            return;
+          }
+
+          if (e.code === "KeyF") {
+            if (
+              running &&
+              !isPaused &&
+              !e.repeat &&
+              (!makerMode || makerTesting)
+            ) {
+              e.preventDefault();
+              releaseStoredPowerup();
+            }
+            return;
+          }
+
+          if (e.code === "KeyL") {
+            e.preventDefault();
+            if (!e.repeat) toggleGameFullscreen();
             return;
           }
 
