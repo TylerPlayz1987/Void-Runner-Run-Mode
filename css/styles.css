@@ -1045,12 +1045,12 @@
       #startMenuVersionTag {
         margin-top: -8px;
         margin-bottom: 10px;
-        color: rgb(228, 0, 16);
+        color: rgb(225, 204, 51);
         font-size: 14px;
         font-weight: bold;
         letter-spacing: 1px;
-        -webkit-text-stroke: 0.5px rgb(0, 179, 44);
-        text-shadow: 0 0 10px rgba(0, 179, 44, 0.8);
+        -webkit-text-stroke: 0.5px rgb(255, 179, 44);
+        text-shadow: 0 0 10px rgba(255, 179, 44, 0.8);
       }
 
       #changelogContent {
@@ -1180,6 +1180,20 @@
         background: #222;
         color: #fff;
         font: inherit;
+      }
+
+      .admin-panel-speed {
+        grid-column: 1 / -1;
+      }
+
+      .admin-panel-speed span {
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .admin-panel-speed input[type="range"] {
+        padding: 0;
+        accent-color: #f66;
       }
 
       .admin-panel-warp {
