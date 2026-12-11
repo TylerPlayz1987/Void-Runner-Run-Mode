@@ -42,6 +42,7 @@ Highlights:
 - Updated tutorial messaging and notes so mechanics/unlocks match current gameplay.
 
 ## Project Files
+- [LEARN_VOID_RUNNER.md](LEARN_VOID_RUNNER.md): step-by-step guide to understanding and extending the game, including a custom-theme project.
 - [index.html](index.html): single-page game shell that hosts the canvas, DOM, and script loading.
 - [js/game.js](js/game.js): core gameplay loop, menus, state management, and input handling.
 - [js/data/theme-data.js](js/data/theme-data.js): theme registry and per-theme configuration.
