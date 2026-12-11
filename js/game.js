@@ -3139,19 +3139,6 @@
           startGravityWellTeleportAnimation({ levelsAdvanced, well });
         }
 
-        function spawnTestGravityWell() {
-          wells.push({
-            x: player.x + player.w / 2 + 125,
-            y: player.y + player.h / 2,
-            r: 110,
-            core: 10,
-            isTestWell: true,
-          });
-          showGravityWellTeleportNotice(
-            "Test gravity well spawned ahead. Enter its center for a guaranteed teleport.",
-          );
-        }
-
         function startGravityWellTeleportAnimation({
           isTutorial = false,
           levelsAdvanced = 0,
@@ -12637,20 +12624,6 @@
             return;
           }
 
-          if (e.code === "KeyI") {
-            if (
-              !e.repeat &&
-              running &&
-              !isPaused &&
-              currentTheme === "winter" &&
-              (!makerMode || makerTesting)
-            ) {
-              e.preventDefault();
-              triggerWinterCarCrash();
-            }
-            return;
-          }
-
           if (e.code === "KeyL") {
             e.preventDefault();
             if (!e.repeat) toggleGameFullscreen();
@@ -12716,23 +12689,6 @@
               e.preventDefault();
               return;
             }
-          }
-
-          if (e.code === "KeyO") {
-            if (
-              !e.repeat &&
-              running &&
-              !isPaused &&
-              !tutorialMode &&
-              !customLevelActive &&
-              !gravityWellTeleportAnimation &&
-              (!makerMode || makerTesting)
-            ) {
-              e.preventDefault();
-              spawnTestGravityWell();
-              useCheat();
-            }
-            return;
           }
 
           keys[e.code] = 1;

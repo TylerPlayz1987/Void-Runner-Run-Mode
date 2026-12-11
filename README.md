@@ -59,7 +59,7 @@ Highlights:
 - Full Restart to level 1: `Shift+R` (opens confirmation popup)
 - Fullscreen: `L` or the bottom-left toggle
 - Drop the stored power-up from the reserve box: `F` (walk into the dropped item to collect it again)
-- Snowy Town theme: press `I` during gameplay to trigger a car crash; otherwise, crashes have a 3.5% chance per 3-6-second check when no crash is active and the cooldown is clear. Wrecks smoke increasingly for 2 minutes, then burst into flames and fade away over 30 seconds.
+- Snowy Town car crashes can occur at random when no crash is active and the cooldown is clear. Wrecks smoke increasingly for 2 minutes, then burst into flames and fade away over 30 seconds.
 - Version selector: click the version number in supported builds
 - Pause overlay buttons for resume/settings/restart/cheats/main menu
 
