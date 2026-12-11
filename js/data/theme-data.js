@@ -1,6 +1,22 @@
 // Shared theme configuration and FX tables extracted from game.js
 window.VR_THEME_DATA = (() => {
 const themes = {
+  winter: {
+    bg: "#091f31",
+    plat: "#405a70",
+    player: "#ffffff",
+    hazards: "#ef6475",
+    glow: true,
+    music: "theme_bg/Frozen-Wonder.ogg",
+  },
+  santasworkshop: {
+    bg: "#35151b",
+    plat: "#83552f",
+    player: "#fff8e9",
+    hazards: "#d9424f",
+    glow: true,
+    music: "theme_bg/Christmas.ogg",
+  },
   classic: {
     bg: "#050505",
     plat: "#333",
@@ -171,6 +187,28 @@ const themes = {
     bgImage: "theme_bg/zelda_background.png",
     music: "theme_bg/Zelda.ogg",
   },
+  strawberry: {
+    bg: "#2b101b",
+    plat: "#d94766",
+    player: "#ef4765",
+    hazards: "#f6cf73",
+    accent: "#72b85a",
+    goal: "#ffe29a",
+    platTouched: "#9c2c49",
+    glow: true,
+    music: "theme_bg/Strawberry.ogg",
+  },
+  blueberry: {
+    bg: "#08172e",
+    plat: "#496fb7",
+    player: "#91c5ff",
+    hazards: "#f47c9a",
+    accent: "#a7c7ff",
+    goal: "#f9d782",
+    platTouched: "#2f4d8c",
+    glow: true,
+    music: "theme_bg/Town-Talk.ogg",
+  },
 };
 const lavaThemeFx = {
   classic: {
@@ -323,6 +361,26 @@ const lavaThemeFx = {
     particleB: [230, 120, 100],
     particleStyle: "ember",
   },
+  strawberry: {
+    glowInner: "rgba(255,123,128,0.74)",
+    glowMid: "rgba(225,55,92,0.46)",
+    glowOuter: "rgba(110,20,45,0)",
+    fill: "rgba(239,71,101,0.94)",
+    stroke: "rgba(255,226,154,0.88)",
+    particleA: [255, 195, 115],
+    particleB: [255, 105, 130],
+    particleStyle: "spark",
+  },
+  blueberry: {
+    glowInner: "rgba(145,197,255,0.72)",
+    glowMid: "rgba(73,111,183,0.46)",
+    glowOuter: "rgba(8,23,46,0)",
+    fill: "rgba(92,139,220,0.94)",
+    stroke: "rgba(208,225,255,0.88)",
+    particleA: [180, 215, 255],
+    particleB: [105, 140, 230],
+    particleStyle: "bubble",
+  },
 };
 function getLavaFx(themeName) {
   return lavaThemeFx[themeName] || lavaThemeFx.classic;
@@ -465,6 +523,26 @@ const wellThemeFx = {
     coreMid: "rgba(95,215,120,0.34)",
     coreRing: "rgba(80,185,100,0.24)",
     coreStroke: "#88dd8c",
+  },
+  strawberry: {
+    normalInner: "rgba(255,125,145,0.52)",
+    normalMid: "rgba(160,35,70,0.34)",
+    normalRing: "rgba(255,205,130,0.24)",
+    coreInner: "rgba(255,210,125,0.58)",
+    coreMid: "rgba(230,75,105,0.38)",
+    coreRing: "rgba(255,155,170,0.28)",
+    coreStroke: "#ffe29a",
+    coreFill: "#fff1c8",
+  },
+  blueberry: {
+    normalInner: "rgba(140,195,255,0.52)",
+    normalMid: "rgba(45,75,150,0.34)",
+    normalRing: "rgba(190,220,255,0.24)",
+    coreInner: "rgba(255,170,195,0.56)",
+    coreMid: "rgba(100,85,190,0.38)",
+    coreRing: "rgba(150,190,255,0.28)",
+    coreStroke: "#d0e1ff",
+    coreFill: "#edf4ff",
   },
 };
 function getWellFx(themeName) {
