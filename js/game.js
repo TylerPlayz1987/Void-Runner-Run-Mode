@@ -34,6 +34,7 @@
           deathCount = 0,
           cheatsUsed = false,
           adminFlyEnabled = false,
+          adminFlySpeedMultiplier = 1,
           adminDeleteMode = false,
           adminPanelReturnToPause = false,
           tutorialMode = false,
@@ -183,8 +184,8 @@
         document.getElementById("best").textContent = bestLevel;
 
         const fallbackVersionData = {
-          currentVersion: "v0.9.1",
-          versions: [{ label: "v0.9.1 (Current)", path: "./", current: true }],
+          currentVersion: "v0.9.2",
+          versions: [{ label: "v0.9.2 (Current)", path: "./", current: true }],
         };
         const versionData = window.VR_VERSION_DATA || fallbackVersionData;
         const currentGameVersion =
@@ -2565,6 +2566,7 @@
           dashSpeed: 15,
           dashDuration: 15,
           dashTimer: 0,
+          dashDirection: 1,
           currentDashSpeed: 15,
           dashHeld: false,
         };
@@ -3070,6 +3072,7 @@
           player.dashSpeed = 15;
           player.dashDuration = 15;
           player.dashTimer = 0;
+          player.dashDirection = 1;
           player.currentDashSpeed = 15;
           player.dashHeld = false;
           noMoveStartJumpCount = 0;
@@ -3850,7 +3853,9 @@
               (keys["ArrowDown"] || keys["KeyS"] ? 1 : 0) -
               (keys["ArrowUp"] || keys["KeyW"] || keys["Space"] ? 1 : 0);
             const flySpeed =
-              player.speed * (keys["ShiftLeft"] || keys["ShiftRight"] ? 2 : 1);
+              player.speed *
+              adminFlySpeedMultiplier *
+              (keys["ShiftLeft"] || keys["ShiftRight"] ? 2 : 1);
             player.x = Math.max(0, player.x + horizontalInput * flySpeed);
             player.y = Math.max(
               0,
@@ -3934,15 +3939,19 @@
                          ((keys["ArrowRight"] || keys["KeyD"] ? 1 : 0) - (keys["ArrowLeft"] || keys["KeyA"] ? 1 : 0));
             if (dashDir === 0) dashDir = 1; // Default to right if no direction
             
-            // Increase dash speed if sprinting
-            let currentDashSpeed = player.dashSpeed;
+            const levelDashSpeed = Math.min(
+              30,
+              player.dashSpeed + Math.floor(currentLevel / 10) * 1.5,
+            );
+            let currentDashSpeed = levelDashSpeed;
             if (keys["ShiftLeft"] || keys["ShiftRight"]) {
-              currentDashSpeed *= 1.5; // 50% faster when sprinting
+              currentDashSpeed = Math.min(30, currentDashSpeed * 1.5);
             }
+            player.dashDirection = dashDir;
             player.currentDashSpeed = currentDashSpeed;
             
             player.vx = dashDir * currentDashSpeed;
-            player.vy = 0; // Reset vertical velocity for cleaner dash
+            player.vy = 0;
             play.dash();
             // Add dash trail effect
             player.trail.push({ x: player.x, y: player.y });
@@ -3973,12 +3982,13 @@
           // Apply dash velocity or normal momentum
           if (player.dashTimer > 0) {
             // During dash, maintain dash velocity
-            player.vx = Math.sign(player.vx) * player.currentDashSpeed;
+            player.vx = player.dashDirection * player.currentDashSpeed;
+            player.vy = 0;
           } else {
             player.vx = player.momentumX;
+            player.vy += 0.6;
           }
           
-          player.vy += 0.6;
           let dead = false,
             suckedIn = false,
             wellTeleportRequested = false,
@@ -4053,6 +4063,11 @@
               teleportForwardFromGravityWell(teleportWell);
             }
             return;
+          }
+          // Keep gravity wells from bending the dash off its locked path.
+          if (player.dashTimer > 0) {
+            player.vx = player.dashDirection * player.currentDashSpeed;
+            player.vy = 0;
           }
           if (player.grounded) player.coyoteTime = 6;
           else if (player.coyoteTime > 0) player.coyoteTime--;
@@ -10528,6 +10543,8 @@
         const codeEntryCancelBtn = document.getElementById("codeEntryCancelBtn");
         const adminPanel = document.getElementById("adminPanel");
         const adminPanelMessage = document.getElementById("adminPanelMessage");
+        const adminFlySpeedInput = document.getElementById("adminFlySpeedInput");
+        const adminFlySpeedValue = document.getElementById("adminFlySpeedValue");
         let adminPanelUnlocked = false;
         const levelNameModal = document.getElementById("levelNameModal");
         const levelNameInput = document.getElementById("levelNameInput");
@@ -10707,10 +10724,13 @@
             `Invincibility: ${infiniteInvincibility ? "ON" : "OFF"}`;
           document.getElementById("adminDeleteModeBtn").textContent =
             `Delete Mode: ${adminDeleteMode ? "ON" : "OFF"}`;
+          adminFlySpeedInput.value = String(adminFlySpeedMultiplier);
+          adminFlySpeedValue.value = `${adminFlySpeedMultiplier}x`;
           document.getElementById("adminSpawnBtn").disabled = !running;
           document.getElementById("adminWarpBtn").disabled = !running;
           document.getElementById("adminRestartLevelBtn").disabled = !running;
           document.getElementById("adminFlyBtn").disabled = !running;
+          adminFlySpeedInput.disabled = !running;
           document.getElementById("adminInvincibleBtn").disabled = !running;
           document.getElementById("adminDeleteModeBtn").disabled = !running;
           document.getElementById("adminClearPowerupsBtn").disabled = !running;
@@ -11111,7 +11131,7 @@
             if (adminCodeMatches) {
               adminPanelUnlocked = true;
               updateAdminPanelAccessUi();
-              flashCodeMessage("admin test panel unlocked");
+              flashCodeMessage("Admin Panel unlocked");
               closeCodeEntryModal();
               return;
             }
@@ -12046,6 +12066,12 @@
           player.standPlatform = null;
           useCheat();
           updateAdminPanelUi();
+        };
+        adminFlySpeedInput.oninput = () => {
+          if (!running) return;
+          adminFlySpeedMultiplier = Number(adminFlySpeedInput.value);
+          adminFlySpeedValue.value = `${adminFlySpeedMultiplier}x`;
+          useCheat();
         };
         document.getElementById("adminInvincibleBtn").onclick = () => {
           if (!running) return;

@@ -25,7 +25,7 @@ Highlights:
 - 8-bit filter mode on the classic theme
 - fullscreen toggle in the menu and the `L` keyboard shortcut
 
-## What Changed In v0.9.1
+## What Changed In v0.9.2
 - Added Snowy Town as the default gameplay theme, with falling snow, a scrolling snow-covered town, sidewalk, and moving cars. Platforms use a darker color for contrast. Classic remains available in the theme menu.
 - Added a winter look to the menus, including snowfall, lights, a decorated tree, presents, a wooden shelf, and a purple carpet.
 - Added *Frozen-Wonder* as main-menu music, plus a lit Hanukkiah and a wooden dreidel.
@@ -93,10 +93,10 @@ Competitive time-attack mode to reach level 100 as fast as possible:
 
 ## UI and Menus
 - Main menu includes the Snowy Town scene, version subtitle, changelog button, version picker entry point, and code entry button for unlocks.
-- Entering the admin code from the main menu's Codes dialog reveals the Admin Test Panel. Open it with `\` for a right-side drawer that keeps gameplay running, or use an Admin button. It includes object spawning/deletion, flight, invincibility, level warp, current-level restart, power-up clearing, and Snowy Town crash testing; its browser-side code gate is for casual testing only, not security.
+- Entering the admin code from the main menu's Codes dialog reveals the Admin Panel. Open it with `\` for a right-side drawer that keeps gameplay running, or use an Admin button. It includes object spawning/deletion, flight, invincibility, level warp, current-level restart, power-up clearing, and Snowy Town crash testing; its browser-side code gate is for casual testing only, not security.
 - The main menu plays *Frozen-Wonder*; music volume and mute controls apply as usual.
 - Santa's Workshop is a selectable Christmas theme with seven festive areas, busy elf workstations, a Santa hat, high-contrast platforms, and a door that leads to a different random area each level.
-- Pause menu includes a direct main menu button, achievements, cheats, settings, audio, theme, mobile support, and (after unlock) the Admin Test Panel.
+- Pause menu includes a direct main menu button, achievements, cheats, settings, audio, theme, mobile support, and (after unlock) the Admin Panel.
 - Theme and audio menus are shared across the main build and the legacy builds.
 - The changelog panel lives in the main menu and lists the current release notes.
 

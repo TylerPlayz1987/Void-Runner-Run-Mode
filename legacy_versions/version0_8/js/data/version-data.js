@@ -4,7 +4,7 @@ window.VR_VERSION_DATA = {
   currentVersion: "v0.8.0",
   versions: [
     {
-      label: "v0.9.1",
+      label: "v0.9.2",
       path: "../../index.html",
     },
     {
