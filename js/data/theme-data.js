@@ -53,9 +53,9 @@ const themes = {
   },
   toybox: {
     bg: "#ffeb3b",
-    plat: "#f44336",
+    plat: "#1955af",
     player: "#2196f3",
-    hazards: "#4caf50",
+    hazards: "#1c74f7",
     music: "theme_bg/Funny.ogg",
   },
   deepsea: {
@@ -209,6 +209,13 @@ const themes = {
     glow: true,
     music: "theme_bg/Town-Talk.ogg",
   },
+      tahiti: {
+    bg: "#000009",
+    plat: "rgb(150,28,38)",
+    player:"rgb(212,25,54)",
+    hazards:"rgb(184, 140, 10)",
+    music: null
+    },
 };
 const lavaThemeFx = {
   classic: {
@@ -381,6 +388,14 @@ const lavaThemeFx = {
     particleB: [105, 140, 230],
     particleStyle: "bubble",
   },
+    tahiti: {
+    glowInner: "#000009",
+    fill: "rgb(150,28,38)",
+    particleA:[180,251.154],
+    glowMid:"rgb(255,0,0)"
+    glowOuter:"rgb(216, 175, 41)"
+    
+    },
 };
 function getLavaFx(themeName) {
   return lavaThemeFx[themeName] || lavaThemeFx.classic;
@@ -496,6 +511,12 @@ const wellThemeFx = {
     coreMid: "rgba(70,90,170,0.34)",
     coreRing: "rgba(180,220,255,0.24)",
     coreStroke: "#b4d7ff",
+  },
+  tahiti: {
+    normalInner:"rgb(184, 140, 10)",
+    coreInner:"rgb(212,25,54)",
+    coreStroke:"rgb(150,28,38),"
+    normalMid:"rgb(255,255,0)"
   },
   pirate: {
     normalInner: "rgba(255,165,0,0.5)",
