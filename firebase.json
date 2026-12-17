@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "voidrunthekey",
+    "site": "voidrun2",
     "public": ".",
     "ignore": [
       "firebase.json",
